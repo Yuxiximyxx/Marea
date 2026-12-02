@@ -81,6 +81,13 @@ object PrivacyMode {
 
     fun exit() {
         active = false
+        // exp.19：退出必须把 Legado 侧的隐私会话一并收口——书架 / 阅读
+        // Activity 不观察本标志位，只翻标志它们会留在任务栈里继续渲染
+        // 隐私书（真机实锤：切后台自动退出后多任务里仍是隐私阅读器）。
+        // closePrivateSessions 会 finish 全部在册隐私会话 Activity；
+        // 失败只降级回旧行为（仅翻标志），不许拖垮退出本身。
+        runCatching { io.legado.app.help.MareaSpace.closePrivateSessions() }
+            .onFailure { Diag.log("Privacy: closePrivateSessions failed\n${it.stackTraceToString()}") }
     }
 
     @Volatile

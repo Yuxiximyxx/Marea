@@ -2,6 +2,16 @@
 
 发版时在对应版本下追加条目；GitHub Release 正文读取本文件该版本小节。
 
+## [1.8.28-exp.19] - 2026-12-03
+
+Legado 阅读器整体移植实验线第十九版：修隐私模式退出不彻底——退出后隐私阅读器残留在多任务里、点回去还能继续看隐私书（隐私泄漏级）。真机现象：隐私模式下在阅读器里切后台，自动退出触发、回浏览器见「已退出隐私模式」提示；但多任务界面里仍是隐私模式的阅读器，从多任务进去仍停在隐私阅读页，只有从桌面图标进才是普通模式首页。
+
+- 根因：PrivacyMode.exit() 只翻浏览器侧的进程级标志，BrowserScreen 观察到后切标签空间 + 弹 toast，仅此而已；Legado 侧的书架 / 阅读 Activity（ui.main.MainActivity、LegadoReaderHostActivity）只认 Legado 侧的 MareaSpace、完全不观察该标志，退出时没有任何人结束它们。桌面图标进是普通首页，是因为浏览器 MainActivity 为 singleTask、被桌面拉起时系统顺带清掉了压在它上面的 Legado Activity；多任务进只是把原任务原样带回前台，阅读器还活着。
+- 第一道（退出即收口）：MareaSpace 新增隐私会话登记表——以隐私空间展示内容的 Activity 创建时登记并领世代号；PrivacyMode.exit() 在翻标志后调用 MareaSpace.closePrivateSessions()：世代号 +1 作废全部旧登记，并逐个结束在册 Activity（自身成任务根的用 finishAndRemoveTask 连任务一起摘掉，保证多任务里不再出现隐私阅读器；任务内的普通压栈用 finish，落回已切回普通空间的浏览器首页）。Legado MainActivity 在空间应用点（applyMareaSpaceFrom，覆盖 onCreate/onNewIntent/onResume）同步登记状态，切回普通空间的实例自动注销；LegadoReaderHostActivity 按会话空间（extra 优先、无 extra 回落当前空间）在 onCreate 登记、onDestroy 注销。
+- 第二道（兜底守卫）：两个宿主 Activity 各加世代守卫——LegadoReaderHostActivity 在 onStart/onResume 及导入完成上屏前校验世代号，已作废立即 finish、绝不渲染隐私内容；Legado MainActivity 在 onResume 最前面校验（排在空间重申之前，防止按旧 intent 把隐私空间重新申回），已作废立即 finish。堵住登记遗漏、收口竞态等其他复活路径。
+- 红线未动：普通模式阅读与书架行为、空间分架与 WebDAV、数据库、浏览器侧标签空间切换与 toast 口径均未动；无 extra 外部入口按持久化空间回落的既有口径（exp.10）不受影响（世代号仅进程内有效）。
+- 包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
 ## [1.8.28-exp.18] - 2026-11-13
 
 Legado 阅读器整体移植实验线第十八版：隐私设置页原生崩溃的二分修复 + 墓碑取证补强。exp.17 真机打开「隐私模式」设置页（设置 → 隐私与安全 → 隐私模式），页面三块内容全部组合完成、无任何点击，约 0.7~1.1 秒后进程 CRASH_NATIVE——墓碑实锤 SIGSEGV / SEGV_ACCERR、crash_detail 标注「stack pointer is close to top of stack; likely stack overflow」，原生深递归把栈打爆，3 次复现 100% 必崩；Java 层无涉（last_crash 为空、页面自 fork.9 起零 WebView/Profile 原生接触、页面代码自 fork.12 未变）。本版按二分法隔离嫌疑最大的本页自引用 backdrop 采样链，并补上墓碑取证短板，红线（隐私进入/退出/空间逻辑、Legado 侧、数据库）未动。

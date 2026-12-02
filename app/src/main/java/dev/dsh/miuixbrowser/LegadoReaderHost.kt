@@ -117,6 +117,10 @@ class LegadoReaderHostActivity : AppCompatActivity() {
     @Volatile
     private var readerController: ReadBookController? = null
 
+    /** exp.19：本实例的会话空间与隐私会话世代号（隐私会话登记用）。 */
+    private var sessionSpace: Int = io.legado.app.help.MareaSpace.NORMAL
+    private var sessionGeneration: Int = -1
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Diag.init(this)
@@ -137,6 +141,18 @@ class LegadoReaderHostActivity : AppCompatActivity() {
             val space = intent.getIntExtra(EXTRA_SPACE, io.legado.app.help.MareaSpace.NORMAL)
             io.legado.app.help.MareaSpace.applySpace(space)
             Diag.log("legado-host: apply space=$space")
+        }
+        // exp.19：定本实例的会话空间（extra 优先，无 extra 回落当前空间）；
+        // 隐私会话登记到 MareaSpace——PrivacyMode.exit() 时被统一 finish，
+        // 退出后 onStart/onResume 守卫按世代号拦截复活（见下方守卫）。
+        sessionSpace = if (intent?.hasExtra(EXTRA_SPACE) == true) {
+            intent.getIntExtra(EXTRA_SPACE, io.legado.app.help.MareaSpace.NORMAL)
+        } else {
+            io.legado.app.help.MareaSpace.currentSpace
+        }
+        if (sessionSpace == io.legado.app.help.MareaSpace.PRIVATE) {
+            sessionGeneration = io.legado.app.help.MareaSpace.registerPrivateSession(this)
+            Diag.log("legado-host: private session registered gen=$sessionGeneration")
         }
         Diag.log("legado-host: create uri=$uri")
         if (uri == null) {
@@ -164,6 +180,15 @@ class LegadoReaderHostActivity : AppCompatActivity() {
                 return@launch
             }
             Diag.log("legado-host: import ok bookUrl=${book.bookUrl}")
+            // exp.19 守卫：导入期间隐私已被退出（世代作废）则直接收尾，
+            // 绝不把隐私内容组合上屏。
+            if (sessionSpace == io.legado.app.help.MareaSpace.PRIVATE &&
+                io.legado.app.help.MareaSpace.isPrivateSessionStale(sessionGeneration)
+            ) {
+                Diag.log("legado-host: private session stale before content set, finish")
+                finish()
+                return@launch
+            }
             setContent {
                 // exp.1 黑屏根因：宿主裸 setContent，没套 Legado 自家宿主
                 // BaseComposeActivity 的 AppTheme——LocalLegadoColorScheme 的
@@ -198,6 +223,37 @@ class LegadoReaderHostActivity : AppCompatActivity() {
             }
             Diag.log("legado-host: content set")
         }
+    }
+
+    /**
+     * exp.19 兜底守卫：隐私会话已被退出作废（世代号过期）时，本实例在
+     * 每次回到前台前立即结束，绝不渲染隐私内容。正常路径下退出时
+     * closePrivateSessions 已直接 finish 本实例，这里堵登记遗漏 /
+     * 收口竞态等其他复活路径（多任务残留即此症）。
+     */
+    private fun finishIfPrivacySessionStale(stage: String): Boolean {
+        if (sessionSpace != io.legado.app.help.MareaSpace.PRIVATE) return false
+        if (!io.legado.app.help.MareaSpace.isPrivateSessionStale(sessionGeneration)) return false
+        Diag.log("legado-host: private session stale at $stage, finish without rendering")
+        finish()
+        return true
+    }
+
+    override fun onStart() {
+        super.onStart()
+        finishIfPrivacySessionStale("onStart")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        finishIfPrivacySessionStale("onResume")
+    }
+
+    override fun onDestroy() {
+        if (sessionSpace == io.legado.app.help.MareaSpace.PRIVATE) {
+            io.legado.app.help.MareaSpace.unregisterPrivateSession(this)
+        }
+        super.onDestroy()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

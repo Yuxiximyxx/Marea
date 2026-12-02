@@ -218,6 +218,10 @@ open class MainActivity : BaseComposeActivity() {
             toastOnUi(R.string.local_network_permission_required)
         }
     }
+    /** exp.19：本实例是否为在册隐私会话及其世代号（MareaSpace 登记用）。 */
+    private var mareaPrivateSession = false
+    private var mareaSessionGeneration = -1
+
     private var shouldApplyDefaultToRead = true
     private var restoredReadBookRoute: MainRouteReadBook? = null
     internal var activeReadBookInputHandler: ReadBookInputHandler? = null
@@ -279,10 +283,36 @@ open class MainActivity : BaseComposeActivity() {
         if (intent?.hasExtra(EXTRA_MAREA_SPACE) == true) {
             MareaSpace.applySpace(intent.getIntExtra(EXTRA_MAREA_SPACE, MareaSpace.NORMAL))
         }
+        syncMareaPrivateSession()
+    }
+
+    /**
+     * exp.19：按当前空间同步本实例的隐私会话登记——处于隐私空间即登记
+     * （领世代号），切回普通空间则注销。PrivacyMode.exit() 的收口
+     * （MareaSpace.closePrivateSessions）靠这份登记 finish 掉全部隐私
+     * 书架 / 阅读实例；onResume 守卫靠世代号拦截收口遗漏的复活。
+     */
+    private fun syncMareaPrivateSession() {
+        if (MareaSpace.isPrivate) {
+            if (!mareaPrivateSession) {
+                mareaPrivateSession = true
+                mareaSessionGeneration = MareaSpace.registerPrivateSession(this)
+            }
+        } else if (mareaPrivateSession) {
+            mareaPrivateSession = false
+            MareaSpace.unregisterPrivateSession(this)
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        // exp.19 守卫（必须排在 applyMareaSpaceFrom 之前）：本实例的隐私
+        // 会话已被退出作废时立即结束——否则 applyMareaSpaceFrom 会按旧
+        // intent 把隐私空间重新申回、页面继续渲染隐私书架 / 阅读内容。
+        if (mareaPrivateSession && MareaSpace.isPrivateSessionStale(mareaSessionGeneration)) {
+            finish()
+            return
+        }
         applyMareaSpaceFrom(intent)
         requestLocalNetworkPermissionIfBlocked()
         if (isPlaybackOverlayVisible) {
@@ -743,6 +773,11 @@ open class MainActivity : BaseComposeActivity() {
     }
 
     override fun onDestroy() {
+        // exp.19：隐私会话登记注销（收口 finish 触发的销毁也走这里，幂等）。
+        if (mareaPrivateSession) {
+            mareaPrivateSession = false
+            MareaSpace.unregisterPrivateSession(this)
+        }
         super.onDestroy()
         Coroutine.async {
             BookHelp.clearInvalidCache()
