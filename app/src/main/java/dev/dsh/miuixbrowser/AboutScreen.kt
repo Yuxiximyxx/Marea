@@ -363,7 +363,7 @@ data class AppRelease(
 )
 
 private const val PROJECT_URL = "https://github.com/Yuxiximyxx/Marea"
-private const val COPYRIGHT = "Copyright © 2026 rosenii. All rights reserved."
+private const val COPYRIGHT = "Copyright © 2026 Yuxiximyxx. All rights reserved."
 private const val RELEASES_API = "https://api.github.com/repos/Yuxiximyxx/Marea/releases?per_page=100"
 
 /** 最多翻几页：release 多时本分支的 release 可能被挤到靠后的页里 */
