@@ -157,11 +157,11 @@ fun PrivacySettingsScreen(
                         ),
                     ) {
                         item {
-                            SmallTitle(text = "状态")
+                            SmallTitle(insideMargin = SettingsTitleMargin, text = "状态")
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
+                                    .padding(horizontal = 16.dp)
                                     .padding(bottom = 8.dp),
                                 insideMargin = PaddingValues(14.dp),
                             ) {
@@ -213,11 +213,11 @@ fun PrivacySettingsScreen(
                             }
                         }
                         item {
-                            SmallTitle(text = "口令")
+                            SmallTitle(insideMargin = SettingsTitleMargin, text = "口令")
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
+                                    .padding(horizontal = 16.dp)
                                     .padding(bottom = 8.dp),
                                 insideMargin = PaddingValues(14.dp),
                             ) {
@@ -294,11 +294,11 @@ fun PrivacySettingsScreen(
                             }
                         }
                         item {
-                            SmallTitle(text = "隔离范围")
+                            SmallTitle(insideMargin = SettingsTitleMargin, text = "隔离范围")
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
+                                    .padding(horizontal = 16.dp)
                                     .padding(bottom = 8.dp),
                                 insideMargin = PaddingValues(14.dp),
                             ) {

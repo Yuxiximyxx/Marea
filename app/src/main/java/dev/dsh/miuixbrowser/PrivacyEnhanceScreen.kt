@@ -129,9 +129,9 @@ fun PrivacyEnhanceScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled:
                     .padding(top = topInset)
                     .padding(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
             ) {
-                SmallTitle(text = "请求与连接")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "请求与连接")
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     AppSwitchPreference(
@@ -148,12 +148,12 @@ fun PrivacyEnhanceScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled:
                     )
                 }
 
-                SmallTitle(text = "指纹保护")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "指纹保护")
                 // ① 隐私报告
                 val fpOn = AdBlock.fpMaster
                 val fpCount = listOf(AdBlock.fpCanvas, AdBlock.fpWebgl, AdBlock.fpAudio, AdBlock.fpFonts).count { it }
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -208,9 +208,9 @@ fun PrivacyEnhanceScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled:
                 }
 
                 // ② 总开关 + 展开的四项
-                SmallTitle(text = "保护项目")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "保护项目")
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     AppSwitchPreference(
@@ -254,9 +254,9 @@ fun PrivacyEnhanceScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled:
                 }
 
                 // ③ 高级：兜底策略与豁免
-                SmallTitle(text = "高级")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "高级")
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     AppDropdownPreference(

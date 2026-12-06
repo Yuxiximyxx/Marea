@@ -136,7 +136,7 @@ fun DispatchScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
+                                    .padding(horizontal = 16.dp)
                                     .padding(bottom = 8.dp),
                                 insideMargin = PaddingValues(0.dp),
                             ) {
@@ -148,7 +148,7 @@ fun DispatchScreen(
                                 )
                             }
                         }
-                        item { SmallTitle(text = "规则（自上而下优先，首中即停）") }
+                        item { SmallTitle(insideMargin = SettingsTitleMargin, text = "规则（自上而下优先，首中即停）") }
                         if (LinkDispatch.rules.isEmpty()) {
                             item {
                                 Text(
@@ -164,9 +164,9 @@ fun DispatchScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
+                                    .padding(horizontal = 16.dp)
                                     .padding(bottom = 8.dp),
-                                insideMargin = PaddingValues(14.dp),
+                                insideMargin = PaddingValues(16.dp),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(
@@ -212,9 +212,9 @@ fun DispatchScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
+                                    .padding(horizontal = 16.dp)
                                     .padding(bottom = 8.dp),
-                                insideMargin = PaddingValues(14.dp),
+                                insideMargin = PaddingValues(16.dp),
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -237,9 +237,9 @@ fun DispatchScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
+                                    .padding(horizontal = 16.dp)
                                     .padding(bottom = 8.dp),
-                                insideMargin = PaddingValues(14.dp),
+                                insideMargin = PaddingValues(16.dp),
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -264,9 +264,9 @@ fun DispatchScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
+                                    .padding(horizontal = 16.dp)
                                     .padding(bottom = 8.dp),
-                                insideMargin = PaddingValues(14.dp),
+                                insideMargin = PaddingValues(16.dp),
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -718,7 +718,7 @@ private fun OrganizeSheet(
             Spacer(Modifier.height(8.dp))
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(14.dp),
+                insideMargin = PaddingValues(16.dp),
             ) {
                 Text(
                     text = "未安装应用检测",

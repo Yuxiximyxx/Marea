@@ -238,11 +238,11 @@ fun AboutScreen(
                     }
                 }
 
-                SmallTitle(text = "版本")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "版本")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     AppDropdownPreference(
@@ -256,14 +256,14 @@ fun AboutScreen(
                     AboutRow("WebView 内核版本", kernel)
                 }
 
-                SmallTitle(text = "依赖版本")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "依赖版本")
                 DependencyVersionsCard(dependencyGroups)
 
-                SmallTitle(text = "本机 UA")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "本机 UA")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(16.dp),
                 ) {
                     Text(
@@ -273,11 +273,11 @@ fun AboutScreen(
                     )
                 }
 
-                SmallTitle(text = "项目")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "项目")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     Column(
@@ -298,11 +298,11 @@ fun AboutScreen(
                     }
                 }
 
-                SmallTitle(text = "交流与反馈")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "交流与反馈")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     listOf(
@@ -561,7 +561,7 @@ private fun DependencyVersionsCard(groups: List<DependencyGroup>) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 16.dp),
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     ) {
         groups.forEachIndexed { index, group ->

@@ -215,7 +215,7 @@ fun ExtensionsScreen(store: ExtensionStore, settings: AppSettings, onBack: () ->
                 ) {
                     item {
                         Card(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                             insideMargin = PaddingValues(0.dp),
                         ) {
                             AppDropdownPreference(
@@ -228,10 +228,10 @@ fun ExtensionsScreen(store: ExtensionStore, settings: AppSettings, onBack: () ->
                         }
                     }
 
-                    item { SmallTitle(text = "启用范围") }
+                    item { SmallTitle(insideMargin = SettingsTitleMargin, text = "启用范围") }
                     item {
                         Card(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                             insideMargin = PaddingValues(0.dp),
                         ) {
                             AppSwitchPreference(
@@ -249,7 +249,7 @@ fun ExtensionsScreen(store: ExtensionStore, settings: AppSettings, onBack: () ->
                         }
                     }
 
-                    item { SmallTitle(text = "已安装脚本") }
+                    item { SmallTitle(insideMargin = SettingsTitleMargin, text = "已安装脚本") }
                     if (scripts.isEmpty()) {
                         item {
                             Text(
@@ -294,7 +294,7 @@ fun ExtensionsScreen(store: ExtensionStore, settings: AppSettings, onBack: () ->
                     }
 
                     if (missingBuiltins.isNotEmpty()) {
-                        item { SmallTitle(text = "推荐脚本") }
+                        item { SmallTitle(insideMargin = SettingsTitleMargin, text = "推荐脚本") }
                         items(missingBuiltins.size) { index ->
                             val builtin = missingBuiltins[index]
                             BuiltinScriptCard(builtin, installing = builtin.userScriptUrl in installingUrls) {
@@ -460,8 +460,8 @@ private fun ScriptCard(
     onDelete: () -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
-        insideMargin = PaddingValues(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+        insideMargin = PaddingValues(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScriptIcon(script.icon, script.sourceUrl, info.iconHost)
@@ -651,9 +651,9 @@ private fun BuiltinScriptCard(script: BuiltinScript, installing: Boolean, onAdd:
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 8.dp),
-        insideMargin = PaddingValues(14.dp),
+        insideMargin = PaddingValues(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(

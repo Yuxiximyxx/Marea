@@ -163,11 +163,11 @@ fun SettingsScreen(
                     // 沉浸：内容可滚到手势小白条下方，仅在末尾留出小白条高度
                     .padding(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
             ) {
-                SmallTitle(text = "外观")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "外观")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     AppDropdownPreference(
@@ -201,11 +201,11 @@ fun SettingsScreen(
                     )
                 }
 
-                SmallTitle(text = "布局")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "布局")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     AppDropdownPreference(
@@ -235,11 +235,11 @@ fun SettingsScreen(
                     )
                 }
 
-                SmallTitle(text = "浏览")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "浏览")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     AppDropdownPreference(
@@ -271,11 +271,11 @@ fun SettingsScreen(
                     )
                 }
 
-                SmallTitle(text = "隐私与安全")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "隐私与安全")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     SettingsRow(
@@ -302,11 +302,11 @@ fun SettingsScreen(
                     )
                 }
 
-                SmallTitle(text = "高级")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "高级")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     AppSwitchPreference(
@@ -377,11 +377,11 @@ fun SettingsScreen(
                     )
                 }
 
-                SmallTitle(text = "关于")
+                SmallTitle(insideMargin = SettingsTitleMargin, text = "关于")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
                     SettingsRow(

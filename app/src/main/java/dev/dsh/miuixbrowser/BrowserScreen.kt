@@ -1234,8 +1234,9 @@ fun BrowserScreen(
                 .fillMaxWidth()
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 8.dp)
-                .padding(bottom = 8.dp),
+                // 布局规范 §4/§10：悬浮底栏距屏幕两侧与距底（导航 inset 之上）均为 16dp
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 16.dp),
         ) {
             // 按实际字体宽度计算地址栏所需空间：固定按钮区 + 地址文字 + 地址栏内边距。
             // 不设置人为最小宽度，短文字不会留下空白；只有屏幕可用宽度作为上限。
@@ -1247,7 +1248,7 @@ fun BrowserScreen(
                 maxLines = 1,
             ).size.width
             val measuredAddressWidth = with(LocalDensity.current) { measuredAddressPx.toDp() }
-            val fixedToolbarWidth = 44.dp * 4 + 12.dp + 24.dp + if (PrivacyMode.active) 46.dp else 0.dp
+            val fixedToolbarWidth = 48.dp * 4 + 12.dp + 24.dp + if (PrivacyMode.active) 46.dp else 0.dp
             val loadingIndicatorWidth = if (tab.loading) 15.dp else 0.dp
             val requestedBarWidth = fixedToolbarWidth + measuredAddressWidth + loadingIndicatorWidth
             // 显式比较 Dp，避免当前 Kotlin/Compose 版本对 coerceAtMost 的错误重载推断。

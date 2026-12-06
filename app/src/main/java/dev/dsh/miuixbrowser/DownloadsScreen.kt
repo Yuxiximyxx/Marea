@@ -233,7 +233,7 @@ fun DownloadsScreen(
                     contentPadding = PaddingValues(top = topInset, bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                 ) {
                     item {
-                        SmallTitle(text = "下载配置")
+                        SmallTitle(insideMargin = SettingsTitleMargin, text = "下载配置")
                     }
                     item {
                         val threadOptions = DOWNLOAD_THREAD_OPTIONS
@@ -242,7 +242,7 @@ fun DownloadsScreen(
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp)
+                                .padding(horizontal = 16.dp)
                                 .padding(bottom = 8.dp),
                             insideMargin = PaddingValues(0.dp),
                         ) {
@@ -291,7 +291,7 @@ fun DownloadsScreen(
                         }
                     } else {
                         item {
-                            SmallTitle(text = "文件下载")
+                            SmallTitle(insideMargin = SettingsTitleMargin, text = "文件下载")
                         }
                     }
                     items(tasks.size) { index ->
@@ -299,9 +299,9 @@ fun DownloadsScreen(
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp)
+                                .padding(horizontal = 16.dp)
                                 .padding(bottom = 8.dp),
-                            insideMargin = PaddingValues(14.dp),
+                            insideMargin = PaddingValues(16.dp),
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {

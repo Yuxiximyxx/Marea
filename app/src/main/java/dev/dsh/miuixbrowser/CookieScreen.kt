@@ -127,7 +127,7 @@ fun CookieScreen(settings: AppSettings, currentUrl: String, onBack: () -> Unit, 
                         .padding(top = innerPadding.calculateTopPadding())
                         .padding(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                 ) {
-                    SmallTitle(text = "接受策略")
+                    SmallTitle(insideMargin = SettingsTitleMargin, text = "接受策略")
                     CookieCard {
                         AppDropdownPreference(
                             backdrop = bd,
@@ -139,7 +139,7 @@ fun CookieScreen(settings: AppSettings, currentUrl: String, onBack: () -> Unit, 
                         )
                     }
 
-                    SmallTitle(text = "自动清理")
+                    SmallTitle(insideMargin = SettingsTitleMargin, text = "自动清理")
                     CookieCard {
                         AppDropdownPreference(
                             backdrop = bd,
@@ -151,7 +151,7 @@ fun CookieScreen(settings: AppSettings, currentUrl: String, onBack: () -> Unit, 
                         )
                     }
 
-                    SmallTitle(text = "清除数据")
+                    SmallTitle(insideMargin = SettingsTitleMargin, text = "清除数据")
                     CookieCard {
                         if (site != null) {
                             ArrowPreference(
@@ -215,7 +215,7 @@ fun CookieScreen(settings: AppSettings, currentUrl: String, onBack: () -> Unit, 
 @Composable
 private fun CookieCard(content: @Composable () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         insideMargin = PaddingValues(0.dp),
     ) { Column { content() } }
 }

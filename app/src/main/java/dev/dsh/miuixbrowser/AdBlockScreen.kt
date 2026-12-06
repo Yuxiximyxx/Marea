@@ -202,7 +202,7 @@ fun AdBlockScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled: Boolea
                         val adOn = AdBlock.enabled
                         val activeSubs = subs.count { it.enabled }
                         Card(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -262,7 +262,7 @@ fun AdBlockScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled: Boolea
 
                     item {
                         Card(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                             insideMargin = PaddingValues(0.dp),
                         ) {
                             AppSwitchPreference(
@@ -299,10 +299,10 @@ fun AdBlockScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled: Boolea
                         }
                     }
 
-                    item { SmallTitle(text = "启用范围") }
+                    item { SmallTitle(insideMargin = SettingsTitleMargin, text = "启用范围") }
                     item {
                         Card(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                             insideMargin = PaddingValues(0.dp),
                         ) {
                             AppSwitchPreference(
@@ -322,7 +322,7 @@ fun AdBlockScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled: Boolea
                         }
                     }
 
-                    item { SmallTitle(text = "订阅源") }
+                    item { SmallTitle(insideMargin = SettingsTitleMargin, text = "订阅源") }
                     if (subs.isEmpty()) {
                         item {
                             Text(
@@ -357,17 +357,17 @@ fun AdBlockScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled: Boolea
                     }
 
                     if (presets.isNotEmpty()) {
-                        item { SmallTitle(text = "推荐订阅") }
+                        item { SmallTitle(insideMargin = SettingsTitleMargin, text = "推荐订阅") }
                         items(presets.size) { index ->
                             val p = presets[index]
                             PresetCard(p) { subscribe(p.url, p.name) }
                         }
                     }
 
-                    item { SmallTitle(text = "规则管理") }
+                    item { SmallTitle(insideMargin = SettingsTitleMargin, text = "规则管理") }
                     item {
                         Card(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                             insideMargin = PaddingValues(0.dp),
                         ) {
                             ArrowPreference(
@@ -525,8 +525,8 @@ private fun AdSubCard(
     onDelete: () -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
-        insideMargin = PaddingValues(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+        insideMargin = PaddingValues(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RuleIcon()
@@ -571,8 +571,8 @@ private fun AdSubCard(
 @Composable
 private fun PresetCard(preset: AdPreset, onAdd: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
-        insideMargin = PaddingValues(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+        insideMargin = PaddingValues(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RuleIcon()

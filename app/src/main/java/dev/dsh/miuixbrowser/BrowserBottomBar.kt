@@ -489,7 +489,7 @@ internal fun TabIcon(count: Int, onClick: () -> Unit, onLongClick: () -> Unit) {
     val color = MiuixTheme.colorScheme.onSurface
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .combinedClickable(
                 interactionSource = interaction,
@@ -559,7 +559,7 @@ internal fun PressIcon(
     }
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(
                 interactionSource = interaction,
@@ -687,7 +687,7 @@ internal fun BarButton(
     }
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(
                 enabled = enabled,
