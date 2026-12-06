@@ -2,6 +2,16 @@
 
 发版时在对应版本下追加条目；GitHub Release 正文读取本文件该版本小节。
 
+## [1.8.35] - 2026-12-07
+
+### Legado 阅读器并入正式线
+
+- 实验线（exp/legado-reader，止于 exp.19）的 Legado 本地 TXT 阅读栈自本版起并入正式线，成为正式阅读器：书架、阅读器、目录规则、全文搜索、WebDAV 同步、普通 / 隐私双空间分架与 exp 线完全一致，四处 txt 入口（书架点书、下载列表、浏览器菜单「打开文件」、外部 VIEW text/plain）照 exp 线接法进 Legado；自研 TxtReader 保留代码作回退，不再接入口。
+- **数据原样沿用**：并入后仍用同一套存储——Room 数据库 `legado.db`（version 134，含 space 空间列）与 DataStore `settings`（web_dav_* 普通 / 隐私双份配置键、空间键 marea_legado_space）。从 exp.19 覆盖升级上来的书架、阅读进度与 WebDAV 配置直接读回，不做迁移、不另起炉灶；自研阅读器的旧偏好数据原地保留、不删（回退通道要用）。versionCode 294 大于 exp.19 的 293，实验线用户可直接覆盖安装。
+- exp.19 的隐私模式退出修复（MareaSpace 隐私会话登记 + 世代守卫，退出即收口全部 Legado 隐私会话）随代码一并入线，正式线同病就此解决。
+- 浏览器侧定版未动：下载呈现全链、1.8.34 的网页视口底部留白与下载面板悬浮玻璃卡、隐私隔离、链接分发均保持正式线现状；隐私设置页保持 exp.18 的无玻璃采样结构。
+- 许可：本版包含 Legado 的 GPL-3.0 代码（移植文件保留其原许可证头，全文见 legado/LICENSE 与仓库 NOTICE）。
+
 ## [1.8.34] - 2026-12-07
 
 ### 网页底部不再被悬浮底栏遮挡
@@ -30,6 +40,194 @@
 
 - 分发规则送出的 VIEW 意图补上 `CATEGORY_BROWSABLE`，与浏览器点外链时的意图构造一致：此前起点读书（QDReader）收到 Marea 送出的意图后只落到自带浏览器网页、同链接在其他浏览器里点却能直达书籍详情页，差别即在此标记；补齐后待真机验证规则能否直达详情页。
 - 分发失败不再静默：LinkDispatch 送出异常时在诊断日志记规则名、最终地址与异常信息，LinkRouter 的 CLICK 送出失败也留一行（此前只有 DOWNLOAD 失败有日志）。
+## [1.8.28-exp.19] - 2026-12-03
+
+Legado 阅读器整体移植实验线第十九版：修隐私模式退出不彻底——退出后隐私阅读器残留在多任务里、点回去还能继续看隐私书（隐私泄漏级）。真机现象：隐私模式下在阅读器里切后台，自动退出触发、回浏览器见「已退出隐私模式」提示；但多任务界面里仍是隐私模式的阅读器，从多任务进去仍停在隐私阅读页，只有从桌面图标进才是普通模式首页。
+
+- 根因：PrivacyMode.exit() 只翻浏览器侧的进程级标志，BrowserScreen 观察到后切标签空间 + 弹 toast，仅此而已；Legado 侧的书架 / 阅读 Activity（ui.main.MainActivity、LegadoReaderHostActivity）只认 Legado 侧的 MareaSpace、完全不观察该标志，退出时没有任何人结束它们。桌面图标进是普通首页，是因为浏览器 MainActivity 为 singleTask、被桌面拉起时系统顺带清掉了压在它上面的 Legado Activity；多任务进只是把原任务原样带回前台，阅读器还活着。
+- 第一道（退出即收口）：MareaSpace 新增隐私会话登记表——以隐私空间展示内容的 Activity 创建时登记并领世代号；PrivacyMode.exit() 在翻标志后调用 MareaSpace.closePrivateSessions()：世代号 +1 作废全部旧登记，并逐个结束在册 Activity（自身成任务根的用 finishAndRemoveTask 连任务一起摘掉，保证多任务里不再出现隐私阅读器；任务内的普通压栈用 finish，落回已切回普通空间的浏览器首页）。Legado MainActivity 在空间应用点（applyMareaSpaceFrom，覆盖 onCreate/onNewIntent/onResume）同步登记状态，切回普通空间的实例自动注销；LegadoReaderHostActivity 按会话空间（extra 优先、无 extra 回落当前空间）在 onCreate 登记、onDestroy 注销。
+- 第二道（兜底守卫）：两个宿主 Activity 各加世代守卫——LegadoReaderHostActivity 在 onStart/onResume 及导入完成上屏前校验世代号，已作废立即 finish、绝不渲染隐私内容；Legado MainActivity 在 onResume 最前面校验（排在空间重申之前，防止按旧 intent 把隐私空间重新申回），已作废立即 finish。堵住登记遗漏、收口竞态等其他复活路径。
+- 红线未动：普通模式阅读与书架行为、空间分架与 WebDAV、数据库、浏览器侧标签空间切换与 toast 口径均未动；无 extra 外部入口按持久化空间回落的既有口径（exp.10）不受影响（世代号仅进程内有效）。
+- 包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.18] - 2026-11-13
+
+Legado 阅读器整体移植实验线第十八版：隐私设置页原生崩溃的二分修复 + 墓碑取证补强。exp.17 真机打开「隐私模式」设置页（设置 → 隐私与安全 → 隐私模式），页面三块内容全部组合完成、无任何点击，约 0.7~1.1 秒后进程 CRASH_NATIVE——墓碑实锤 SIGSEGV / SEGV_ACCERR、crash_detail 标注「stack pointer is close to top of stack; likely stack overflow」，原生深递归把栈打爆，3 次复现 100% 必崩；Java 层无涉（last_crash 为空、页面自 fork.9 起零 WebView/Profile 原生接触、页面代码自 fork.12 未变）。本版按二分法隔离嫌疑最大的本页自引用 backdrop 采样链，并补上墓碑取证短板，红线（隐私进入/退出/空间逻辑、Legado 侧、数据库）未动。
+
+- 隐私设置页去玻璃化（只动 PrivacySettingsScreen 一页）：撤掉双 backdrop 采样链——不再创建 miuix rememberLayerBackdrop 与 Kyant rememberKyantBackdrop，内容层 Column 摘除 .layerBackdrop / .kyantLayerBackdrop 两个录制修饰，整页移除 CompositionLocalProvider(LocalLiquidBackdrop provides ...) 注入（子组件回落默认 null、走实色材质）；顶栏由 PageGlassTopBar 换普通 Miuix TopAppBar（同为大标题折叠栏、沿用原 scrollBehavior），返回键 LiquidGlassBackButton 传 null backdrop；清除口令确认弹窗 AppGlassDialog 传 null backdrop。页面功能与文案一字未动（状态卡、口令设置/修改/清除、隔离范围说明、弹窗文案全保留）；blurEnabled 入参保留签名兼容、页内不再据此启用采样。其他页面、glasskit、浏览器玻璃一律未动——若真机打开本页不再崩，后续再逐项回加定位真凶。
+- 存活探针加密：本页原有 +2.5s 探针之外补 +0.5s / +1.5s 两条同款纯日志探针（LaunchedEffect + delay + Diag），把既往死亡时间窗（0.7~1.1 秒）夹得更准，便于下一轮取证对时。
+- 墓碑取证补强（Diag 原文转存）：dumpLatestNativeTombstone 的截断上限由 64KB 提到 2MB，注释与 diag 指针行文案同步。exp.17 那次的墓碑恰被 64KB 截在崩溃线程递归帧之前、拿不到确切函数名；2MB 足以整段容纳墓碑（含全部线程回溯），下次再现可直接定点。
+
+## [1.8.28-exp.17] - 2026-11-13
+
+Legado 阅读器整体移植实验线第十七版：拆 Legado 初次进入引导 + 拆 Legado 自带的更新弹窗与更新检测（查的是 Legado 上游、与 Marea 无关）。Marea 自己的更新检查（app 模块 UpdateChecker、设置 → 关于 → 检查更新，查 Yuxiximyxx/Marea 自仓）原样保留、未动。
+
+- 拆引导：删除 WelcomeActivity 及其承载的 feature/onboarding 引导流（4 文件：RouteScreen / Screen / ViewModel / Contract）与两处 AndroidManifest 登记；Legado MainActivity 删 checkStartupRoute 首启路由，进书架不再被引导页拦截、首进直达书架。引导流只读写既有设置项（WebDAV / 口令 / 书夹目录 / 主题）与 LocalConfig.privacyPolicyOk 标志位，不负责任何默认数据初始化——DefaultData 默认数据初始化在 App 启动路径上（DefaultData.upVersion()），未动、照常。LocalConfig.isFirstOpenApp（仅服务于该路由的自清标志）一并摘除；其 Koin 注册 viewModelOf(::OnboardingViewModel) 同步摘除（唯一消费方就是引导流）。
+- 同类首启引导全量盘点结论：书架页 / 阅读页无其他「初次进入才显示」的引导覆盖层（书架、书籍详情里的「引导」字样均是私密密码未设时的跳转文案，属功能流程不是引导）；LocalConfig 的 needUp*Help 系列标志无任何消费方（既存死标志，未动）；主题设置页的「重构提示」卡是设置页内可关的常驻提示、非首启引导，未动；书架无书时的空态文案属正常空态，未动。
+- 拆更新：删除 help/update 的 AppUpdate / AppUpdateGitHub / AppReleaseInfo 本体与 ui/about/UpdateDialog（及 dialog_update 布局）；删除 MainActivity 的启动自动检测（checkUpdateOnStart + ProcessStartupUpdateCheckGate 门）与版本更新日志弹窗路径——upVersion() 只保留 LocalConfig.versionCode 版本戳维护（DefaultData 靠它判断按版本导入默认数据），不再联网取日志、不再弹窗。About 页（Material 与 Miuix 两套）摘除检查更新入口、CheckingUpdate 弹窗与 UpdateSheet 结果页，AboutViewModel / AboutContract 同步摘除 CheckUpdate / StartDownload 意图与副作用、Update sheet/dialog 状态；MainNavGraph 的 About 副作用分发同步摘除下载分支。
+- 更新专属设置项摘除：OtherSettings 的 updateToVariant / autoCheckUpdateOnStart 两字段与 PreferKey 两键、FeatureSettingsRepositories 读写映射、AppConfig / OtherConfig 委托 getter、OtherConfig 页的「更新渠道」下拉与「启动时自动检查更新」开关（Contract / ViewModel / Screen 三件套）一并摘除；设置存储为键值映射，摘键不影响其余设置与旧数据兼容。AppVariant 枚举因 AppConst.appInfo 仍在用（构建变体标识、与更新检查无关），从 AppReleaseInfo.kt 迁出至 constant 包独立保留。
+- DI 自查（exp.15 审计法）：与 exp.16 的 Koin 定义集合差集恰为 {OnboardingViewModel} 一条，其唯一消费链已同批删除；全仓 41 个 koinViewModel 调用点类型逐个比对定义集合、缺失为零；123 个已注册类型的构造参数逐项可解析（3 处脚本疑点经手核均为解析器假象：手动 lambda 传 Clock.System、factory { } 裸块注册、路由参数注入）。
+- 红线未动：阅读主链、空间分架、WebDAV、glasskit / 沉浸、数据库与迁移、app 模块代码（仅按任务书摘除 app 清单里已删 WelcomeActivity 的主题登记一行）。
+
+## [1.8.28-exp.16] - 2026-11-13
+
+Legado 阅读器整体移植实验线第十六版：修隐私模式被应用内跳转误退。隐私模式下从下载列表打开 txt（或从浏览器进 Legado 书架）会直接退出隐私模式、返回浏览器后标签 / 下载 / 书签全被切回普通空间——书本身是按隐私空间正确导入落架的，坏的是浏览器侧隐私会话被误杀。
+
+- 根因：浏览器 MainActivity 的 onStop 无条件调用 PrivacyMode.exit()（原口径「切后台 / 锁屏自动退回普通模式」），但应用内任何不透明 Activity 被拉到前台时 MainActivity 同样走 onStop——打开 LegadoReaderHostActivity 读 txt、进 Legado 书架都会中招。
+- 修法：自动退出触发点从 MainActivity.onStop 挪到进程级后台判定——MainActivity.onCreate 以 companion 标志守护只注册一次 ProcessLifecycleOwner 的 DefaultLifecycleObserver，ON_STOP（全应用无 started 状态的 Activity 时才派发）时才 PrivacyMode.exit() 并落一条 Diag（process background）。应用内跳转时新页先 start、旧页后 stop，started 计数不归零、不会误触；真切后台 / 锁屏全部 Activity stop，照样退出，符合原口径。为此给 app 模块新增 androidx.lifecycle:lifecycle-process 依赖（版本与仓内 lifecycle 对齐）。
+- MainActivity.onStop 只移除 PrivacyMode.exit() 一句，同方法内的图标切换延迟生效（AppIconManager）原样未动；其余 exit() 调用点（隐私设置页手动退出 / 清除口令、地址栏口令回调、浏览器菜单「退出隐私模式」）都是用户主动操作，未动；Legado 侧空间逻辑（MareaSpace / applySpace / 各入口 extra）未动。
+
+## [1.8.28-exp.15] - 2026-11-13
+
+Legado 阅读器整体移植实验线第十五版：紧急热修——exp.11 砍功能时在 legado 的 di/appModule.kt 里误删了仍被活代码依赖的 Koin 注册，Koin 是运行时反射解析、编译查不出，exp.11–14 一直带着；exp.13 真机开书即崩 NoDefinitionFoundException。本版把误删的注册全部恢复，只加注册行、不动任何其他代码：
+
+- singleOf(::AiCastAssignUseCase)、singleOf(::AiSceneAssignUseCase)：ReadBookViewModel 构造函数仍声明这两个参数，其依赖 AiProfileGateway / AiTextGateway 在 appModule 里都有定义，恢复后可完整解析。
+- viewModelOf(::ReaderSessionViewModel)：MainNavGraph 与 LegadoReaderHost 的阅读入口仍在 koinViewModel<ReaderSessionViewModel>()。
+- ReadBookViewModel 注册：exp.11 同批删掉的还有它的显式 viewModel { } 注册块（该块当年传的多个参数对应的用例已在 exp.11–14 删除、无法原样恢复）；现行构造函数经逐项核对、30 个参数全部有现存定义（Application 由 androidContext 提供），以显式 viewModel { } 块按现行参数表恢复（viewModelOf 的构造引用上限 15 个参数、装不下它，这也是 exp.10 当年用显式块的原因）。它正是开书入口第一个被解析的 VM，是本次崩溃的第一缺失点。
+- viewModelOf(::BookInfoEditViewModel)：同批误删，书籍信息编辑页（MainRouteBookInfoEdit，MainNavGraph 与 LegadoReaderHost 两处入口）仍在 koinViewModel 解析它，构造函数只有 Application + BookRepository；不修则打开书籍信息编辑同样崩，本版一并恢复。
+
+- 自查（发版前已做）：exp.10 与本版 appModule 的定义集合差集共 66 个类型，逐个核对——类文件已随功能删除的 60 个不可能被解析；类还在的里面，IdentifyBookCharactersUseCase 只剩文档注释引用、AiChatGenerationUseCase 类已删除且 AiToolAwareGenerationUseCase 构造函数并不依赖它、MultiRoleRuleViewModel 类已删除，均属死簇不恢复；全仓 koinViewModel<T> 调用点逐个比对定义集合，缺失已清零；现行全部已注册类型的构造函数参数逐项比对定义集合，无其他未解析项。
+- 数据库、空间分架、WebDAV、glasskit/沉浸、阅读主链均未动。发版前照例过 materialkolor 全引用闭合门禁并做关键类抽查。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.14] - 2026-11-13
+
+Legado 阅读器整体移植实验线第十四版：去 MD3 长尾片收尾 + 清 exp.11 遗留死代码，行为与回调不变。
+
+- 全仓终盘点（legado 模块及 app 侧 Legado 相关面，口径：真实组件符号，排除 @OptIn 注解与主题层类型）：含 material3 组件 import 的文件由 exp.13 结束时的 81 个 / 组件 import 233 行，降至 14 个文件 / 41 行，且全部为本条逐项点名的保留项（见「点名保留」）。
+- A 类清扫（长尾组件换 Miuix 或已收敛 App* 组件）：共享组件层双引擎分支全删只留 Miuix——进度指示三件、AppSearchBar、AppFloatingActionButton 与其菜单、SelectionBottomBar、AppNavigationBar、ListScaffold/RuleListScaffold（Snackbar 换 Miuix 同名实现、FAB 显形动画改 AnimatedVisibility、ScreenOffset/ScaffoldDefaults 换等值常量）；页面层——书籍详情（顶栏与「开始阅读」FAB 只留 Miuix 分支）、书籍信息编辑与替换规则编辑的下拉框（ExposedDropdownMenuBox 摘除，改 Box+RoundDropdownMenu+尾部旋转箭头，字段点按展开靠覆盖层转发）、目录页、阅读记录、搜索内容（历史行改手工 Row、结果卡换 NormalCard）、导入本地/远程、关于/崩溃报告、ShelDelete/GroupManage 等的 Icon/Text/Button/Card/Divider/Checkbox 与 Snackbar 类型统一迁移；MainScreen 宽屏导航轨只留 Miuix 分支；MainNavGraph 其余 18 个入口（目录/详情/编辑/替换/导入/记录/搜索/规则/书签/关于/主页等）补齐 MiuixSurface 呈现环境；dialog 家族的 AssistChip 换 NormalCard 芯片、CustomTipDialog 输入框换 Miuix TextField（占位符光标插入与校验逻辑不变）；SeriesIconButton 的 MD3 令牌（触控尺寸/图标尺寸/圆角/ripple）换等值实现（48dp、24dp、全圆角、LocalIndication）。
+- C 类死代码（exp.11 遗留、入口已断）：主页模块 ui/main/homepage 整模块删除（书源已砍后内容无从供给、主页 tab 现只剩本地仪表盘卡片这一活功能，仪表盘本体与阅读目标/记录卡保留）；AI 领域层删除聊天网关与仓库、文本工厂/净化/章节摘要用例、翻译设置页整链（失效的「AI 章节翻译」设置行摘除）；漫画 ui/book/manga 整删（书源已砍后仅有的两个入口都要求非本地书籍、已无活入口；数据层 repository/gateway 与封面管线纠缠部分保留未动）；tools/__pycache__ 的 .pyc 移除并补 .gitignore。
+- C 类保留点名：书架「AI 自动分组」是唯一活着的 AI 消费点，其依赖最小集合保留——AiProfile/AiText 网关与 data/repository/ai 协议层、AiModels、AiArtifact 网关、AiTaskManager、IdentifyBookCharactersUseCase 及其 AiToolAware 工具链、TranslateChapterUseCase、RefineSpeechWithAiUseCase 与朗读 cast 残层用例（cast 残层不在本片范围）；readAloud* 字段保留——MainRouteReadBook.readAloud 在 MainNavGraph 有真实读点，ReadBookUiState 的 readAloud* 字段仍由 ReadBookViewModel 在状态构建时从 ReadBookConfig 写入，清除需动阅读状态构建、零收益有风险；词典保留（阅读页选词查词 DictSheet 在用，仅做组件清扫）；漫画数据层与 MangaPreviewCache/MangaImageFileOwner（被活封面管线引用）保留。
+- 点名保留 MD3（B 类，宁留勿伤，逐个说明）：①脚手架 AppScaffold 的 material 分支——与 Miuix 分支逐行同构、与 exp.9/10 沉浸收口（alwaysDrawBehindBars 的 padding 交接）强耦合，收敛它等于把双引擎脚手架统一成单一引擎，属结构工程而非组件替换，本片不动；②底部弹层 AppModalBottomSheet 容器本体——exp.7 独立窗口材质定版面，容器不动（内部普通控件已随各片换完）；③玻璃顶栏家族 GlassTopAppBar/GlassMediumFlexibleTopAppBar 与 TopBarButton、MiuixScrollBehavior 的 TopAppBarScrollBehavior 类型桥——玻璃/独立窗口定版面，其 material 分支是双引擎回退路径；④主题设置页 ThemeConfigScreen 的连接式 ToggleButton 组与主题预览 Card——exp.12/13 已两度复核，Miuix 树无连接式切换组、预览卡依赖边框与 shapes.large，本片复核结论不变（该页其余叶子控件已清扫）；⑤SimulatedReadingSheet 的 DatePicker 与 TimePickerDialog 的 TimePicker——Miuix 树无日历/时钟选择器（只有 NumberPicker），不自造；⑥SwipeActionContainer 的 SwipeToDismissBox 家族——Miuix 无滑动删除容器对应物，自造手势容器风险高；⑦MarkdownBlock 的 LocalTextStyle/ProvideTextStyle——排版级联环境（与逐段 style 计算一体），非界面组件，其 Text/Icon/Divider 叶子已换完；⑧MainAdaptiveLayout 的 material3.adaptive 窗口自适应信息 API（HingeInfo/currentWindowAdaptiveInfoV2）——布局基础设施而非组件；⑨主题层 ThemeComponents、LegadoTheme 的 ColorScheme/Typography 载体、materialkolor 桥与 ThemeColorSchemeOverride、HazeStyle/HazeLegado 的双引擎回退取色——数据与映射层，不动。
+- 修复：本片施工中发现并修复 exp.14 前段 C 类手术遗留的五处结构损坏（MainNavGraph 的 onFinish 缺闭合括号、MainNavigator 与 HomeViewModel 各一处孤儿括号、HomeScreen 一处多余右括号及两处被误删的状态声明、MainNavKey 一处重复 @Serializable 注解）——此前分支构建因此中断，本版恢复全绿。
+- 数据库、空间分架、WebDAV、glasskit/沉浸、阅读主链（正文/翻页/进度）均未动。
+- 发版前照例过 materialkolor 全引用闭合门禁（tools/check_materialkolor_closure.py）并做关键类抽查。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.13] - 2026-11-13
+
+Legado 阅读器整体移植实验线第十三版：去 MD3 第二片——阅读菜单与阅读弹层、通用设置行核心、书架管理页整页，行为与回调不变。
+
+- 呈现环境：阅读主界面（ReadBookRouteScreen）在主题覆写层内整体包一层 MiuixSurface，菜单栏、阅读弹层、选词/标注选单、搜索浮条在非 Miuix 引擎下也补齐 Miuix 主题环境（覆写后的菜单配色照常跟随）；底部 Snackbar 单独包裹。菜单顶/底栏的玻璃材质（glasskit 档位桥与 mareaMaterialOverride 参数、模糊/采样逻辑）一律未动，只换栏内控件。
+- 阅读菜单：顶/底栏的容器 Surface、搜索结果底栏的图标/文本/竖分割线、搜索浮条图标、翻译中胶囊换 Miuix 对应物（Surface 参数同名直换，胶囊去掉 MD3 的 tonalElevation）；菜单与选单内的横/竖分割线换 Miuix Divider。
+- 阅读弹层：各 sheet 内的图标/文本/图标按钮换 Miuix（自动翻页的速度按钮由 MD3 FilledTonalIconButton 换 Miuix IconButton 并显式给 tonal 底色）；离线缓存（DownloadSheet）与自定义翻页键（PageKeyConfigSheet）两个弹窗由 MD3 AlertDialog+OutlinedTextField+TextButton 换成项目已收敛的 AppAlertDialog（Miuix WindowDialog）+AppTextField，确认/重置/取消语义逐项不变（解析失败不关弹窗、重置只清输入不关闭、按键码录入逻辑原样）；主题页的长按提示 Tooltip 家族（TooltipBox/PlainTooltip/位置提供器）换 Miuix 同名实现；弹层容器 AppModalBottomSheet 本体不动（exp.7 既定限制：Miuix 引擎下独立窗口无法跨窗采样，维持同色半透明）。
+- 通用行核心收敛：SettingItem 去除 MD3 ListItem，行本体改 foundation Row+Miuix Icon+AppText，语义（role/状态描述/开关状态/disabled）、点击/长按/下拉菜单/展开区的行为逐项保留；SettingCard 去除 material 分支的 GlassCard，只保留 Miuix BasicComponent（原双引擎中的 miuix 分支），卡片底色/圆角参数与 exp.12 设置行家族同口径不再生效。阅读弹层与设置页共用同一行核心，自此都走 Miuix。
+- 竖向滑杆 AppVerticalSlider（阅读菜单亮度竖条唯一在用）：Miuix 有等价横向 Slider 且原双引擎的 miuix 分支本就用它，MD3 分支删除、只留 Miuix 实现（旋转竖向化做法不变），不属自造。
+- 书架管理页：整页纳入 MiuixSurface 包裹（MainNavGraph 的 MainRouteCache 入口，exp.12 时只随组件层跟随）；页内删除确认的复选框、导出范围的单选按钮、操作行竖分割线换项目已收敛的 AppCheckbox/AppRadioButton 与 Miuix 分割线。
+- 盘点（范围：ui/book/read + BookshelfManageScreen + SettingItem/SettingCard）：替换前 23 个文件 import material3、组件符号 30 项（Icon×11 文件、Text×8、Surface×3、Snackbar 家族、AlertDialog/OutlinedTextField/TextButton 各 2 文件、Tooltip 家族、Divider 家族、DatePicker 家族、Checkbox/RadioButton/ListItem 等）；替换后只剩 2 个文件的 2 类保留项（见下）。
+- 点名保留 MD3（逐个说明，不悄悄留）：①拟真阅读的日期选择 DatePicker——本地 Miuix 源码树没有日历型日期选择器（只有 NumberPicker 数字滚轮），用滚轮拼年月日要自造月份天数/闰年联动与交互、属重写行为，按口径不自造，保留 MD3 实现（其宿主弹窗已是 Miuix 的 AppAlertDialog）。②ReadBookColorTheme 的 ColorScheme 类型——那是主题层配色数据类（LegadoTheme 配色的载体类型，与 ThemeComponents 同层），不是界面组件，主题映射本身不在去 MD3 范围。③主题设置页 ThemeConfigScreen 的连接式切换组与预览卡、脚手架 AppScaffold、玻璃顶栏家族仍按 exp.12 点名留待后续分片。
+- 数据库、空间分架、WebDAV、阅读正文/翻页/进度锚点与菜单呼出动画均未动。
+- 发版前照例过 materialkolor 全引用闭合门禁（tools/check_materialkolor_closure.py）并做关键类抽查。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.12] - 2026-11-13
+
+Legado 阅读器整体移植实验线第十二版：去 MD3 第一片——书架页与设置主界面的组件换 Miuix，行为与回调不变。
+
+- 呈现环境：新增 MiuixSurface，书架页、「我的」页与全部设置入口在非 Miuix 引擎下也补齐 Miuix 主题环境（原先默认引擎下 Miuix 组件会读到浅色默认配色，这两块界面此前实际仍是 MD3 呈现）。
+- 组件层收敛（各设置页与书架自动跟随）：设置行家族（开关/箭头/下拉/输入/滑杆/紧凑行）、按钮（主/次按钮、图标按钮、确认-关闭行、开关 Chip）、复选框/三态复选框、单选按钮、滑杆、文本输入框（含搜索形态）、开关、标签页、下拉刷新、警告弹窗、下拉菜单、选择卡片、分组卡容器、药丸分割线——双引擎分支一律删除，只保留 Miuix 实现；原 Miuix 分支曾丢失的行图标、附加说明、下拉当前值、尾部内容借 Miuix 组件自带槽位（startAction/endActions）补回。
+- 界面直改：书架页与备份页的 Snackbar、书目行分割线、分组管理与 AI 分组 sheet 的图标/文本/进度圈、书架搜索栏换 Miuix 对应物；备份页 WebDAV 密码可见性按钮、封面相册删除按钮适配新组件参数；书架与各配置页原先直读 MaterialTheme 的取色改走 LegadoTheme。
+- 点名保留 MD3（逐个说明，不悄悄留）：①主题设置页 ThemeConfigScreen 的主题模式连接式切换组与主题预览卡——Miuix 无连接式切换按钮组对应物，预览卡依赖边框描边与零内边距、Miuix Card 无边框参数且自带内边距，强换会走样；该页是主题层自身的配置面，引擎选择与预览逻辑原样保留（其设置行已随组件层收敛）。②通用设置行 SettingItem 与其行卡片——与阅读弹层共用同一行核心，属阅读/弹层片范围，本片不动。③全应用脚手架 AppScaffold、底部弹层 AppModalBottomSheet/OptionSheet、玻璃顶栏家族——分别为全应用共用（含阅读页）、exp.7 材质红线、沉浸定版部件，留待后续分片。④阅读菜单专属的竖向滑杆（唯一调用方在阅读菜单）随阅读片处理。主题字阶上的实验注解标记属主题层，不在本片范围。
+- 相邻面说明：书架管理页（BookshelfManageScreen）不在本片包裹范围，仅随共享组件层收敛跟随，整页收尾留下片。数据库、空间分架、WebDAV、glasskit 材质桥与阅读链路均未动。
+- 发版前照例过 materialkolor 全引用闭合门禁（tools/check_materialkolor_closure.py）并做关键类抽查。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.11] - 2026-11-13
+
+Legado 阅读器整体移植实验线第十一版：按小乐口径把 Legado 砍成纯粹的本地阅读器——只删不加，减体积。
+
+- 砍在线/书源：书源管理/编辑/调试、书源登录、在线搜索与搜索内容之外的全网搜索页、发现页与主页发现流入口、书源校验服务、应用内 WebView 页、二维码扫码导入、在线导入（legado:// 一键导入）与验证码/跳转确认；阅读菜单与详情页的换源（整书/章节换源、自动换源、详情页换源与冲突迁移）、书源自定义按钮/登录/变量等回调入口一并摘除。
+- 砍 RSS：RSS 源管理/编辑/调试、文章列表、阅读页、收藏与 RSS 订阅规则，及底部导航的发现/RSS 目标与 RSS 相关菜单。
+- 砍朗读：TTS 朗读本体（系统/HTTP 朗读服务、朗读播放器与全局胶囊、角色分配/多人朗读、背景音乐场景、声音池、音效、投屏、TTS 缓存、听书（有声书）播放页与音频下载、朗读设置子页全套），及阅读菜单的朗读页、媒体键朗读、选段朗读。
+- 砍 AI：AI 对话、AI 配置（服务商/模型/摘要/提示词）、章节摘要、AI 正文净化/改写/预设、AI 角色/知识/事件（书籍详情页对应分区与独立页面）、AI 分配角色/场景。
+- 砍 Web 服务与统计：内置 Web 服务（Ktor 服务器与快捷磁贴）及 OtherConfig/My 页对应开关，Firebase（analytics/perf）与 ktor-server 依赖一并移除。
+- 留：本地书架（含 exp.10 空间分架）、本地书导入与阅读（正文/目录/翻页/阅读菜单与阅读设置）、TXT 目录规则、书内搜索、替换净化规则、高亮/标记/词典、阅读记录、缓存与导出、WebDAV 同步（含空间双份）、本地设置、备份/恢复、Marea 四处 txt 入口与宿主链路、glasskit 材质与 exp.7–exp.10 全部成果（材质桥/沉浸/空间分架）。数据库不降版、不删表：书源/RSS/规则订阅等表保留不用，用户书与进度零影响。
+- 发版前照例过 materialkolor 全引用闭合门禁（tools/check_materialkolor_closure.py）并做关键类抽查。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.10] - 2026-11-13
+
+Legado 阅读器整体移植实验线第十版：exp.9 两项真机未过的返工 + Legado 书架按 Marea 空间分架。
+
+- 返工一·导航条沉浸：exp.9 改绑页面背景角色后，书架/我的主页底部黑带仍在。逐层定位确认犯病仅限带悬浮底栏的两个一级页（二级页、阅读页无此结构、均正常）：MainScreen 的 AppScaffold 依 contentWindowInsets 底部算出的 bottomPadding 把内容根整体抬离窗口底沿，露出的那条带只剩 scaffold Surface 一层兜底——exp.7、exp.9 改的窗口背景、组合根底色层、容器色都不是实际呈现层。修法落在容器层：AppScaffold 传 alwaysDrawBehindBars 把 padding 交回 MainScreen，悬浮模式下内容根不再让出底部，改由本层以页面底色（Miuix 引擎绑 background、MD3 绑 Legado background，与内层页 scaffold 容器同色）全幅铺到窗口底沿，悬浮底栏位置与旧结构一致；经典底栏/侧栏模式保持原 padding 不变。另加 MainImmersion Diag（引擎、页面底色 ARGB、scaffold bottomPadding，落 marea_glass_diag.log）供复验取证。
+- 返工二·悬浮底栏材质：真机上磨砂/液态两档肉眼无区别。实查 exp.9 只切了 isBlurEnabled/isLiquidGlass 开关，模糊半径、tint、透镜仍走 Legado 自家弱参数（blur 8dp / tint 40% / lens 24），两档共用一套；采样源经查已注册（pager 内容挂 layerBackdrop、底栏 drawBackdrop 消费同一 backdrop），不是空采样。本版按 glasskit glassBar 的分档口径接管参数：磨砂 blur 24dp + tint 0.40，液态 blur 3dp + tint 0.12 + lens(18dp, 40dp，含深度效果与色差，与 glassBar 液态分支同参），关档仍实色。取证：glasskit 新增 GlassDiag（Logcat MareaGlass + filesDir/marea_glass_diag.log，随诊断日志导出打包），BlurBridge 记档位初值与变化、MainBottomBar 记档位与所走分支、FloatingBottomBar 记实际生效参数，切档是否生效可从日志直接判读。
+- 空间分架：books 表加 space 列（0=普通空间、1=隐私空间），数据库 133→134 迁移，存量书一律默认归普通空间，不丢书、不串架。书架、分组计数、书架内搜索、本地导入、缓存管理等书架面查询一律按当前空间过滤（BookDao 空间谓词 + MareaSpace.spaceFlow 注入，切换空间自动重查，单本读写与后台更新检查不过滤）；新书导入按到达时的当前空间落架，已有书重新导入不搬家。空间由 Marea 入口传入：浏览器菜单进书架带当前空间（MainActivity 的 EXTRA_MAREA_SPACE，onCreate/onNewIntent/onResume 均重申），阅读宿主按既有 EXTRA_SPACE 在导入前应用空间；无 extra 的入口回落到持久化的上次空间、默认普通。空间与 Legado 自身的 isPrivate 私密书（PrivateReadGate）是两套语义，互不借用。
+- WebDAV 按空间双份：隐私空间的 WebDAV 五项（地址、账号、密码、目录、设备名）改存 _private 后缀键，普通空间沿用原键、存量配置不迁移；设置页读写（toBackupSettings/toPrefMap）与同步取配置（WebDavManager.readConfig）都按当前空间选键，隐私空间未配置时回空、绝不回落普通空间账号；空间切换时丢弃旧空间的授权状态（AppWebDav.invalidateConfig），进度同步也只作用于当前空间的书。备份里隐私空间密码与普通空间同等对待：导出 AES 加密、恢复解密，隐私设备名同列不进备份。备份与同步设置页的 WebDAV 分组标题带当前空间字样（普通空间 / 隐私空间），防配错账号。
+- 发版前照例过 materialkolor 全引用闭合门禁（tools/check_materialkolor_closure.py）并做关键类抽查。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.8] - 2026-11-13
+
+Legado 阅读器整体移植实验线第八版：瘦身（小乐拍板不等转正、现在就做）。
+
+- 构建开启 R8 混淆/收缩（isMinifyEnabled）+ 资源压缩（isShrinkResources），optimization 一并打开——即 exp.1 为保真关掉的那套，本版在保留规则齐备的前提下恢复；debug 构建不受影响。原生库只保留 arm64-v8a（abiFilters，仍出单个通用 APK，不用 splits）。基线 exp.7 包 154.8MB，其中 dex 约 131MB 为大头、原生库四架构约 8.5MB。
+- 保留规则先行：legado 模块根目录的两份原工程规则（proguard-rules.pro、cronet-proguard-rules.pro）自移植以来从未被消费——库模块不会自动应用 proguard-rules.pro——本版在 legado 的 defaultConfig 里接回为 consumerProguardFiles，随 app 的 R8 一起生效（其中 -verbose、-flattenpackagehierarchy 两条全局处理指令不适合 consumer 位置，已移除）。
+- app 侧补充规则（app/proguard-rules.pro 的 exp.8 小节）：material-kolor 家族整体保名保留（exp.1–exp.6 缺类教训 + 闭合门禁需按原始描述符核对）；kotlinx.serialization 的 @Serializable Companion/serializer/$$serializer 官方保留式；Room 数据库与其生成实现（**_Impl）保名保留；书源 JS 反射调用的规则解析面（model.analyzeRule）整体保留；Koin 整体保留；@JavascriptInterface、Parcelable、Serializable 兜底。
+- 发版前照例过 materialkolor 全引用闭合门禁（tools/check_materialkolor_closure.py），并对最终包做关键类存在性自检（阅读入口、Legado MainActivity、AppDatabase 及其生成实现、Rhino Context、Room 生成实现抽样、io.legado.app.App）。
+- 本版为构建配置变更，真机需走一轮阅读全流程回归（开书/阅读菜单/目录/阅读设置/书架/WebDAV 页）确认 R8 无误杀，再作数。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.7] - 2026-11-13
+
+Legado 阅读器整体移植实验线第七版：Legado 界面接入 Marea 材质切换 + Legado 全界面导航条沉浸。
+
+- 材质总控：新增共享小模块 glasskit（app 与 legado 同依赖一份）——Marea 材质档位（mafari_settings/blur_mode：0 MIUIX 磨砂 / 1 液态 / 2 关）经落盘桥注入 Legado 各宿主组合根（BaseComposeActivity、LegadoReaderHostActivity），切档实时跟随；浏览器原有的 Modifier.glassBar 一并下沉到该模块（app 侧改为引用同一份，行为不变）。档位语义为总开关：关档 Legado 主要浮层一律回实色，Legado 自身的同名模糊设置在这批表面上让位。
+- 阅读菜单（ReadMenu）：顶栏、底栏、浮动图标的模糊模式按档位一一映射（关→无、磨砂→Haze、液态→液态玻璃，液态档同时点亮顶/底栏与浮动图标的液态玻璃按钮）；正文 Haze 采样源随覆写后的模式开关。
+- 主界面栏面：AppScaffold 的顶栏 Haze/液态采样改为档位总控（关档不提供 LocalHazeState/LocalTopBarBackdrop、磨砂档内容改画到顶栏之后以供采样）；书架悬浮底栏与听书胶囊的采样与模糊同理由档位点亮/关闭。
+- 弹层：AppModalBottomSheet（阅读内目录/设置类弹层的共用组件）关档为原实色 surfaceContainer，开档转 0.88 半透明玻璃色。限制：该弹层在 Miuix 引擎下是独立窗口，无法跨窗口采样背景，只能到半透明色层为止，不做假模糊。
+- 导航条沉浸：BaseComposeActivity 组合根补全幅页面底色层（与窗口背景同步同口径：Miuix 引擎取 surface、否则取 Legado background；透明跳板宿主除外），Scaffold 按 inset 让位时导航条下方露页面底色而非窗口背景；LegadoReaderHostActivity 同步补全幅底色层并关 navigationBarContrastEnforced（此前该宿主无窗口背景同步，露出的是主题动态色，与页面底色异色成带）。阅读页正文背景为阅读底色自绘全幅，不受影响。
+- 发版前照例过 materialkolor 全引用闭合门禁（tools/check_materialkolor_closure.py）。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.6] - 2026-11-12
+
+Legado 阅读器整体移植实验线第六版：了结开书崩溃的最后一层——miuix 源码与 MaterialKolor 的配色库布局错位。
+
+- exp.5 真机复验：书架、设置均正常，开书仍崩，但堆栈换了一处——NoClassDefFoundError: com/materialkolor/dynamiccolor/DynamicScheme$Platform，崩在 miuix 的 ThemeController.colorsFromSeed（经 Legado 的 ThemeColorSchemeOverride 以 MiuixTheme 包裹阅读页时触发）。exp.5 小节中「miuix 动态配色生成路径在 Marea 里没有被接线」的判断错误：它经 Legado 主题层接着线，本版更正（app 侧 exp.5 钉版注释已同步补记）。
+- 总根因（同一枚硬币的两面）：本仓 includeBuild 的 miuix 源码按 material-color-utilities 6.0.0 编写（DynamicScheme 在 dynamiccolor 包，另用 SPEC_2026 与 SchemeCmf）；material-kolor 5.0.1 按 utilities 5.0.1 编写（DynamicScheme 在 scheme 包）。运行时只能有一份 utilities：钉 6.0.0 时 kolor 缺 scheme 版（exp.4 崩），钉 5.0.1 时 miuix 缺 dynamiccolor 版（exp.5 崩），不存在能同时满足两边的单一版本。
+- 本版处理：全应用对齐 Legado 原工程的自洽组合（miuix + material-kolor 5.0.1 + utilities 5.0.1）。miuix 源码侧两处：其版本目录的 utilities 由 6.0.0 改 5.0.1；ThemeController 改用 5.0.1 的 scheme 包 DynamicScheme 与九个 Scheme 类的同形构造签名（签名已逐一按 Maven 构件实测核对，九个 Scheme 在 5.0.1 均为 (Hct, boolean, double, SpecVersion, Platform)）。5.0.1 没有的 SchemeCmf 与 SPEC_2026 不再引用：ThemePaletteStyle.Cmf 枚举项保留，呈现以 SchemeTonalSpot 兜底。material-kolor 维持 5.0.1，app 侧 5.0.1 钉版护栏保留。浏览器侧除上述主题生成一处外无其他改动。
+- 发版门禁升级为全引用闭合检查：新增 tools/check_materialkolor_closure.py，逐 dex 区分「被引用」与「已定义」的 com/materialkolor 描述符并求差集，差集为空才发版（先以 exp.4 的包做负对照验证过：差集恰含当时的崩溃类）。本版构建产物已过此检查（引用与定义计数见发版记录）。
+- 其余同 exp.5：Legado 书架与设置、AppCompat 主题定版、应用名 Marea、崩溃落盘与诊断日志导出均保留。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.5] - 2026-11-12
+
+### 实验版修复：开书仍崩同一处——utilities 整包没进 APK（待真机复验）
+
+- exp.4 真机复验分化：书架与设置已修好（AppCompat 主题定版生效）；开书仍崩，堆栈与 exp.1 起完全同一处——NoClassDefFoundError: com/materialkolor/scheme/DynamicScheme$Platform（经 Legado 自家 MainNavGraph 进入阅读页，组合阅读主题时调 MaterialKolor 动态配色）。
+- 二次取证（下载 exp.4 的 Release APK 实测，12 个 dex 全包扫描）：DynamicScheme$Platform 只出现 1 次——即调用方那一处引用本身，类定义不在包内；SchemeTonalSpot 与 materialkolor/hct/Hct 均为 0 次。结论：material-color-utilities 的类根本没进 APK（kolor 本体在，所以能执行到调动态配色的那行才炸）。exp.4 小节里「已在发版 APK 内验过该类存在」的说法不成立，那次检查把引用误当成定义，本版更正。
+- 根因（两层）：其一，Maven 元数据实查，com.materialkolor:material-kolor-android:5.0.1 的传递依赖声明的是 utilities 的无后缀根坐标 com.materialkolor:material-color-utilities:5.0.1；exp.4 只把 kolor 本体改成 -android 坐标，传递这一跳在本仓解析环境下落不到 android 变体、被丢弃（与 miuix 根坐标同病；Legado 原工程是纯 Android app 模块、变体自动匹配所以没事）。其二，本版首发只补直达依赖仍被门禁拦截：utilities 这次进了包（SchemeTonalSpot、Hct 已有定义），但 DynamicScheme$Platform 仍缺——includeBuild 的 miuix-ui 按其 catalog 引入 utilities 6.0.0，冲突仲裁取高版把 utilities 升到 6.0.0；而 6.0.0 起 com/materialkolor/scheme/DynamicScheme 已被删除（只剩 dynamiccolor/DynamicScheme），kolor 5.0.1 的字节码引用的正是 scheme 包那个（5.0.1 是过渡布局：dynamiccolor 下有 ColorSpec、scheme 下的 DynamicScheme 仍保留，kolor 5.0.1 两处引用在 5.0.1 里都有定义。另需知：miuix-ui 的 ThemeController 按 6.0.0 布局引用 dynamiccolor.DynamicScheme，该类不在 5.0.1 中——但其动态配色生成路径在 Marea 里没有被接线，exp.1–exp.4 在 utilities 整包缺失时浏览器一直正常使用可证，属存量休眠不一致、不构成本版回归；将来若接线 miuix 动态配色需先处理此冲突）。
+- 本版修法：legado 模块显式直达 com.materialkolor:material-color-utilities-android:5.0.1（绕开失效的传递跳），并在 app 模块以 resolutionStrategy.force 把 utilities 根与 -android 两坐标钉死 5.0.1，禁止仲裁升级。发版前加硬门禁：对发版 APK 逐 dex 查类定义，Lcom/materialkolor/scheme/DynamicScheme$Platform;、Lcom/materialkolor/scheme/SchemeTonalSpot;、Lcom/materialkolor/hct/Hct; 三者作为定义（而非引用）存在才发版；本版首发即被该门禁拦下一次、补钉版后复验三者齐全才正式发出。
+- 其余同 exp.4：Legado 书架与设置、AppCompat 主题定版、应用名 Marea、崩溃落盘与诊断日志导出均保留。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.4] - 2026-11-12
+
+### 实验版修复：按真机堆栈修两处崩溃（待真机复验）
+
+- 取证闭环：exp.3 的「导出诊断日志」拿回了真机崩溃堆栈，两处崩溃均已实锤定位，本版逐个对症修复（不再猜测）。
+- 开书黑屏闪退（exp.1 起的老问题）：堆栈为 NoClassDefFoundError: com/materialkolor/scheme/DynamicScheme$Platform——阅读页组合阅读主题时调用 MaterialKolor 动态配色，运行时缺 android 平台类。根因是 legado 库模块里 material-kolor 用的是无后缀 KMP 根坐标，在本仓环境下落不到 android 变体（与此前 miuix-core 同病）。本版改用 com.materialkolor:material-kolor-android:5.0.1 显式坐标，并已在发版 APK 内验过该类存在于 dex 中。
+- 进不去 Legado 书架（exp.3 新问题）：堆栈为 IllegalStateException: You need to use a Theme.AppCompat theme——Legado 的 BaseComposeActivity 系 Activity 要求 AppCompat 后代主题，而合并清单里它们继承到的 Marea 应用主题（Theme.MiuixBrowser）不是。原工程里它们继承 Legado 自家 application 主题 Base.AppTheme（Material3→AppCompat 桥）。本版在 app 清单给全部无显式主题的 Legado Activity（MainActivity、8 个启动器子类、Welcome、QrCode、CrashReport、Dict、FileManage，共 13 个）逐个定版 @style/Base.AppTheme；已有显式主题的（Permission、Transparent 系）经审计父链合规、未动。
+- 其余同 exp.3：Legado 书架与设置界面、应用名 Marea、崩溃落盘与诊断日志导出均保留。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.3] - 2026-11-12
+
+### 实验版扩展：Legado 书架与设置界面接入
+
+- 浏览器菜单「书架」入口改接 Legado 自家主界面（io.legado.app.ui.main.MainActivity，含其书架/分组/书架管理与「我的」页设置入口，全部按 legado-with-MD3 @ bba5c64 原样，不做 MIUIX 化）。Legado 主界面与阅读宿主共用同一套 Legado 数据库：此前经宿主导入建档的书会直接出现在 Legado 书架里，不产生两份记录；在 Legado 书架里点书走它自家导航进阅读页（与 exp.2 修好的阅读链同一套）。
+- Marea 自研 TxtBookshelf 保留代码、不再接入口（同 TxtReader 的回退保留口径）；其普通/隐私空间划分不带入 Legado 书架（Legado 本无此概念，沿 exp.1 不套私密闸门口径）。
+- 设置界面随 Legado 主界面到达：在位的有设置总页及阅读设置、外观/主题、封面、备份、隐私、实验室、翻译、下载缓存等子页（均为 Legado 原页）。探索/RSS/书源类页面与 AI/TTS 相关设置页代码同在主界面图内、可以打开，但不属于本实验范围：书源联网、TTS 引擎等后端未做移植验证，相关子页沿 exp.1 口径只留到达、不保证功能。
+- 已知首启行为：第一次进入 Legado 主界面会先过它自家的 Welcome 首启页（其 LocalConfig 首开标记），过一次后不再出现；Legado 的启动自动检查更新默认关，不会打扰。
+- 应用名修复：exp.1/exp.2 装上后桌面名被 Legado 的本地化资源盖成「阅读」（legado 库在 values-zh-rCN/HK/TW 里定义了 app_name，中文设备按语言匹配优先于 app 的默认目录值）。exp.3 在 app 模块以相同本地化限定符各定一份 app_name=Marea 夺回，装回后桌面名应为 Marea。
+- 崩溃取证（本版重点）：exp.2 的主题环境修复经真机验证**无改善**（开书仍黑屏闪退），说明根因不在那一层、继续猜下去没有依据。本版起加取证通道：全局未捕获异常会把完整堆栈同步写进应用私有目录 last_crash.txt（写完仍走原崩溃处理，表现不变）；设置 → 关于 →「导出诊断日志」可把 Diag 运行日志 + 最近崩溃堆栈打包成文本文件分享发回。拿到真实堆栈后在 exp.4 精准修，本版不宣称已修复黑屏。
+- 包含 GPL-3.0 代码（见 NOTICE），仅供个人实验；正式线不受影响。
+
+## [1.8.28-exp.2] - 2026-11-12
+
+### 实验版修复：打开书籍黑屏 / 闪退
+
+- exp.1 真机反馈：从书架打开书籍黑屏、按返回无正常响应并闪退。根因在宿主接线：LegadoReaderHostActivity 裸 setContent 挂阅读页，没套 Legado 自家宿主 BaseComposeActivity 的主题环境 AppTheme——阅读页组合期多处读 LegadoTheme.colorScheme，而 LocalLegadoColorScheme 的默认工厂是 error("No ColorScheme provided")，一读即抛、页面永不渲染（只剩窗口黑底）并把进程拖垮。exp.2 按 BaseComposeActivity 原样补齐：经 AppUiConfigurationGateway 收集全局 UI 配置驱动 AppTheme，并补 edge-to-edge 与系统日夜同步。
+- 顺带把宿主的失败从静默改可见：导入书籍失败不再无声关页，改为提示「打开失败」并把完整堆栈写进 Diag 诊断日志（diag.txt，外部 media 目录）；宿主启动/导入/内容就绪各节点均在 Diag 留痕，后续若仍异常可据此取证。
+- 其余同 exp.1：Legado 本地阅读栈整体移植、四处 TXT 入口改接、自研阅读器保留不接入口；TTS、书源编辑、AI 对话等子页仍不在实验范围。包含 GPL-3.0 代码（见 NOTICE），仅供个人实验。
+
+## [1.8.28-exp.1] - 2026-11-12
+
+### 实验版：内置 Legado 阅读器
+
+- 本版为实验构建（分支 exp/legado-reader，不合入正式线）：TXT 阅读入口整体改接 Legado 阅读器本体——HapeLee/legado-with-MD3（@ bba5c64）的本地阅读栈整树并入（解析切章与目录规则引擎、分页与翻页引擎、阅读菜单与阅读配置、书内搜索、按书进度），界面与设置组织保持 Legado 原样，不做 MIUIX 化改造。
+- 入口：书架点书、下载列表点 txt、浏览器菜单「打开文件」、外部应用 VIEW text/plain，四处都进 Legado 阅读器；文件先经 Legado 自己的本地书导入建档。自研 TxtReader 代码保留但不再接入口，可回退。
+- 宿主差异：不套 Legado 的私密闸门；AI 对话、配音选角、TTS 引擎/缓存、书源编辑等子页不在本实验范围（菜单回调留空）；无封面共享元素转场；实验构建关闭 R8 与资源压缩以保行为保真。
+- 许可：本实验版包含 Legado 的 GPL-3.0 代码（移植文件保留其原许可证头，全文见 legado/LICENSE 与仓库 NOTICE），仅供个人实验使用。
 
 ## [1.8.28-fork.30] - 2026-11-12
 

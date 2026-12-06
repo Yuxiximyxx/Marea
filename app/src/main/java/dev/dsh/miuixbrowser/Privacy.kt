@@ -64,7 +64,9 @@ object PrivacyVault {
 /**
  * 隐私模式的全局状态（进程级 Compose 状态）：BrowserScreen 观察它做空间切换，
  * 各列表页（书签 / 历史 / 下载）观察它决定显示哪一套数据。
- * 切后台自动退出由 MainActivity.onStop 调用 [exit] 触发。
+ * 切后台自动退出由 MainActivity 注册的 ProcessLifecycleOwner 进程级后台判定
+ * 调用 [exit] 触发（exp.16；旧实现挂 MainActivity.onStop，应用内不透明页面
+ * 拉起时会误退，已迁走）。
  */
 object PrivacyMode {
 
@@ -79,6 +81,13 @@ object PrivacyMode {
 
     fun exit() {
         active = false
+        // exp.19：退出必须把 Legado 侧的隐私会话一并收口——书架 / 阅读
+        // Activity 不观察本标志位，只翻标志它们会留在任务栈里继续渲染
+        // 隐私书（真机实锤：切后台自动退出后多任务里仍是隐私阅读器）。
+        // closePrivateSessions 会 finish 全部在册隐私会话 Activity；
+        // 失败只降级回旧行为（仅翻标志），不许拖垮退出本身。
+        runCatching { io.legado.app.help.MareaSpace.closePrivateSessions() }
+            .onFailure { Diag.log("Privacy: closePrivateSessions failed\n${it.stackTraceToString()}") }
     }
 
     @Volatile

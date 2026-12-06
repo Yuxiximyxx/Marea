@@ -1,0 +1,299 @@
+package io.legado.app.ui.main
+
+import android.app.Activity
+import android.content.Intent
+import androidx.navigation3.runtime.NavKey
+import io.legado.app.feature.reader.platform.ReaderPerfTrace
+import io.legado.app.model.ReadBook
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+object MainNavigator {
+
+    var backNavigationInProgress = false
+        private set
+    private val navigationScope by lazy(LazyThreadSafetyMode.NONE) {
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    }
+    private var backNavigationResetJob: Job? = null
+
+    fun navigateToRoute(
+        backStack: MutableList<NavKey>,
+        route: NavKey,
+        resetToHome: Boolean = false,
+    ) {
+        navigateToRoute(backStack, route, null, resetToHome)
+    }
+
+    /**
+     * [tracker] 非空时在同一调用里记录栈顶路由：Activity 级叠层（全局朗读胶囊）据此
+     * 在导航发生的那一刻就重算显隐，而不是等 back stack 快照回灌后才被动刷新。
+     */
+    fun navigateToRoute(
+        backStack: MutableList<NavKey>,
+        route: NavKey,
+        tracker: MainNavRouteTracker?,
+        resetToHome: Boolean = false,
+    ) {
+        navigateToRouteInternal(backStack, route, tracker, resetToHome)
+    }
+
+    private fun navigateToRouteInternal(
+        backStack: MutableList<NavKey>,
+        route: NavKey,
+        tracker: MainNavRouteTracker?,
+        resetToHome: Boolean,
+    ) {
+        if (resetToHome) {
+            backStack.clear()
+            backStack.add(MainRouteHome)
+        }
+        val currentRoute = backStack.lastOrNull()
+        if (currentRoute == route) return
+
+        // "Read" in a detail page opened by the reader returns to that existing session.
+        if (route is MainRouteReadBook && currentRoute is MainRouteBookInfo) {
+            val readerIndex = backStack.indexOfLast {
+                it is MainRouteReadBook && it.bookUrl == route.bookUrl
+            }
+            if (readerIndex >= 0) {
+                while (backStack.lastIndex > readerIndex) backStack.removeAt(backStack.lastIndex)
+                if (route.chapterChanged) backStack[readerIndex] = route
+                tracker?.onBackStackChanged(backStack)
+                return
+            }
+        }
+
+        // 朗读通知的「回到正在读的书」不带 bookUrl（空即最后读过的那本），路由键和栈顶那份必然不相等。
+        // 栈顶已经是阅读页时再压一份，返回就要连点同样多次才出得了阅读页，所以在这里收住不压栈。
+        if (route is MainRouteReadBook &&
+            currentRoute is MainRouteReadBook &&
+            (route.bookUrl == null || route.bookUrl == currentRoute.bookUrl)
+        ) return
+
+        if (route is MainRouteReadBook) ReaderPerfTrace.marker("open.request")
+        // 导航动画和阅读页组合要花几百毫秒, 这段时间足够把正文读出来并排版好
+        if (route is MainRouteReadBook && !route.chapterChanged) {
+            route.bookUrl?.let { ReadBook.prefetchForOpen(it) }
+        }
+
+        when (route) {
+            is MainRouteToc,
+            is MainRouteBookInfoEdit,
+            is MainRouteReplaceRules,
+            is MainRouteReplaceEdit -> backStack.add(route)
+
+
+            MainRouteHome -> {
+                backStack.clear()
+                backStack.add(MainRouteHome)
+            }
+
+            MainRouteSettings -> {
+                if (currentRoute == MainRouteHome) {
+                    backStack.add(MainRouteSettings)
+                } else {
+                    backStack.clear()
+                    backStack.add(MainRouteHome)
+                    backStack.add(MainRouteSettings)
+                }
+            }
+
+            MainRouteSettingsOther,
+            MainRouteSettingsRead,
+            MainRouteSettingsCover,
+            MainRouteSettingsTheme,
+            MainRouteSettingsBackup,
+            MainRouteSettingsCustomTheme,
+            MainRouteSettingsThemeManage,
+            MainRouteSettingsDownloadCache,
+            MainRouteSettingsPrivate -> {
+                backStack.clear()
+                backStack.add(MainRouteHome)
+                backStack.add(MainRouteSettings)
+                backStack.add(route)
+            }
+
+            MainRouteImportLocal,
+            MainRouteImportRemote,
+            is MainRouteCache,
+            MainRouteBookCacheManage,
+            is MainRouteReadBook -> {
+                if (
+                    currentRoute == MainRouteHome ||
+                    currentRoute is MainRouteBookInfo
+                ) {
+                    backStack.add(route)
+                } else {
+                    backStack.clear()
+                    backStack.add(MainRouteHome)
+                    backStack.add(route)
+                }
+            }
+
+            is MainRouteSearchContent -> {
+                backStack.add(route)
+            }
+
+            is MainRouteBookInfo -> {
+                if (
+                    currentRoute == MainRouteHome ||
+                    currentRoute is MainRouteBookInfo ||
+                    currentRoute is MainRouteCache ||
+                    currentRoute is MainRouteReadBook
+                ) {
+                    backStack.add(route)
+                } else {
+                    backStack.clear()
+                    backStack.add(MainRouteHome)
+                    backStack.add(route)
+                }
+            }
+
+            MainRouteHighlightTagRule,
+            MainRouteDictRule,
+            MainRouteAllBookmark,
+            MainRouteReadRecord -> {
+                if (currentRoute == MainRouteHome) {
+                    backStack.add(route)
+                } else {
+                    backStack.clear()
+                    backStack.add(MainRouteHome)
+                    backStack.add(route)
+                }
+            }
+
+            MainRouteAbout -> {
+                if (currentRoute == MainRouteHome) {
+                    backStack.add(route)
+                } else {
+                    backStack.clear()
+                    backStack.add(MainRouteHome)
+                    backStack.add(route)
+                }
+            }
+
+            // TXT 目录规则列表与它的预览页既可以从首页进（管理模式），也可以是压在目录页 /
+            // 阅读页之上的子页（选择 / 应用模式）。后者必须压栈，否则返回时下层页面被清掉，
+            // 选中的规则也就没有父页面可以回传。
+            is MainRouteTxtTocRule,
+            is MainRouteTxtTocRulePreview -> {
+                if (
+                    currentRoute == MainRouteHome ||
+                    currentRoute is MainRouteToc ||
+                    currentRoute is MainRouteTxtTocRulePreview ||
+                    currentRoute is MainRouteReadBook
+                ) {
+                    backStack.add(route)
+                } else {
+                    backStack.clear()
+                    backStack.add(MainRouteHome)
+                    backStack.add(route)
+                }
+            }
+
+            MainRouteReadRecordOverview -> {
+                if (currentRoute == MainRouteHome || currentRoute == MainRouteReadRecord) {
+                    backStack.add(route)
+                } else {
+                    backStack.clear()
+                    backStack.add(MainRouteHome)
+                    backStack.add(route)
+                }
+            }
+        }
+        // 同步栈快照：Activity 级叠层（全局朗读胶囊）据此立刻重算显隐，不必等 back stack 回灌
+        tracker?.onBackStackChanged(backStack)
+    }
+
+    fun navigateBack(
+        activity: Activity,
+        backStack: MutableList<NavKey>,
+        tracker: MainNavRouteTracker? = null,
+        fromRoute: NavKey? = null,
+    ): Boolean {
+        if (fromRoute != null) {
+            if (backStack.lastOrNull() != fromRoute) {
+                return false
+            }
+        } else if (backNavigationInProgress) {
+            return false
+        }
+        if (backStack.size > 1) {
+            backNavigationInProgress = true
+            backStack.removeLastOrNull()
+            tracker?.onBackStackChanged(backStack)
+            return true
+        } else {
+            activity.finish()
+            return true
+        }
+    }
+
+    fun onBackStackChanged() {
+        backNavigationResetJob?.cancel()
+        backNavigationResetJob = navigationScope.launch {
+            delay(100)
+            backNavigationInProgress = false
+        }
+    }
+
+    fun resolveStartRoute(intent: Intent?): NavKey {
+        val route = intent?.getStringExtra(MainIntent.EXTRA_START_ROUTE)
+        return resolveStartRoute(route, intent)
+    }
+
+    private fun resolveStartRoute(route: String?, intent: Intent?): MainRoute {
+        return when (route) {
+            MainRouteConst.ROUTE_MAIN -> MainRouteHome
+            MainRouteConst.ROUTE_SETTINGS -> MainRouteSettings
+            MainRouteConst.ROUTE_SETTINGS_OTHER -> MainRouteSettingsOther
+            MainRouteConst.ROUTE_SETTINGS_READ -> MainRouteSettingsRead
+            MainRouteConst.ROUTE_SETTINGS_COVER -> MainRouteSettingsCover
+            MainRouteConst.ROUTE_SETTINGS_THEME -> MainRouteSettingsTheme
+            MainRouteConst.ROUTE_SETTINGS_BACKUP -> MainRouteSettingsBackup
+            MainRouteConst.ROUTE_SETTINGS_CUSTOM_THEME -> MainRouteSettingsCustomTheme
+            MainRouteConst.ROUTE_SETTINGS_PRIVATE -> MainRouteSettingsPrivate
+            MainRouteConst.ROUTE_SETTINGS_LAB_CONFIG -> MainRouteSettingsLabConfig
+            MainRouteConst.ROUTE_SETTINGS_DOWNLOAD_CACHE -> MainRouteSettingsDownloadCache
+            MainRouteConst.ROUTE_IMPORT_LOCAL -> MainRouteImportLocal
+            MainRouteConst.ROUTE_IMPORT_REMOTE -> MainRouteImportRemote
+            MainRouteConst.ROUTE_CACHE -> MainRouteCache(
+                intent?.getLongExtra(
+                    MainIntent.EXTRA_CACHE_GROUP_ID,
+                    -1L
+                ) ?: -1L
+            )
+
+            MainRouteConst.ROUTE_BOOK_CACHE_MANAGE -> MainRouteBookCacheManage
+            MainRouteConst.ROUTE_READ_BOOK -> MainRouteReadBook(
+                bookUrl = intent?.getStringExtra(MainIntent.EXTRA_BOOK_URL),
+                readAloud = intent?.getBooleanExtra(MainIntent.EXTRA_READ_ALOUD, false) == true,
+                inBookshelf = intent?.getBooleanExtra(MainIntent.EXTRA_IN_BOOKSHELF, true) != false,
+                chapterChanged = intent?.getBooleanExtra(
+                    MainIntent.EXTRA_CHAPTER_CHANGED,
+                    false
+                ) == true,
+            )
+            MainRouteConst.ROUTE_BOOK_INFO -> intent?.getStringExtra(MainIntent.EXTRA_BOOK_URL)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { bookUrl ->
+                    MainRouteBookInfo(
+                        name = intent.getStringExtra(MainIntent.EXTRA_BOOK_NAME),
+                        author = intent.getStringExtra(MainIntent.EXTRA_BOOK_AUTHOR),
+                        bookUrl = bookUrl,
+                        origin = intent.getStringExtra(MainIntent.EXTRA_BOOK_ORIGIN),
+                        coverPath = intent.getStringExtra(MainIntent.EXTRA_BOOK_COVER)
+                    )
+                } ?: MainRouteHome
+
+            MainRouteConst.ROUTE_ABOUT -> MainRouteAbout
+
+            else -> MainRouteHome
+        }
+    }
+}

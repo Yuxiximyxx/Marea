@@ -1,5 +1,7 @@
 package dev.dsh.miuixbrowser
 
+import dev.dsh.glasskit.glassBar
+
 import android.app.Activity
 import android.os.Build
 import android.content.Intent
@@ -573,7 +575,7 @@ fun BrowserScreen(
             }
             runCatching {
                 context.startActivity(
-                    TxtReaderActivity.intent(
+                    LegadoReaderHostActivity.intent(
                         context, uri, null,
                         if (PrivacyMode.active) 1 else 0,
                     ),
@@ -1803,7 +1805,30 @@ fun BrowserScreen(
                             MenuAction.Home -> state.goHome(tab)
                             MenuAction.Downloads -> pushPage(AppRoute.Downloads)
                             MenuAction.OpenFile -> txtPickerLauncher.launch(arrayOf("text/plain"))
-                            MenuAction.Bookshelf -> pushPage(AppRoute.Bookshelf)
+                            MenuAction.Bookshelf -> {
+                                // exp.3：书架入口改接 Legado 自家主界面（书架/分组/管理
+                                // 与它的设置都在其 MainNavGraph 内，与阅读宿主共用同一
+                                // Legado 数据库，不会出现两份书）。Marea 自研
+                                // TxtBookshelf 保留代码、不再接入口（回退保留口径）。
+                                // exp.10：带上 Marea 当前空间，Legado 书架按空间分架。
+                                val legadoSpace = if (PrivacyMode.active) 1 else 0
+                                Diag.log("legado-main: open from browser menu space=$legadoSpace")
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            context,
+                                            io.legado.app.ui.main.MainActivity::class.java,
+                                        ).putExtra(
+                                            io.legado.app.ui.main.MainActivity.EXTRA_MAREA_SPACE,
+                                            legadoSpace,
+                                        ),
+                                    )
+                                }.onFailure {
+                                    Diag.log(
+                                        "legado-main: start failed\n${it.stackTraceToString()}",
+                                    )
+                                }
+                            }
                             MenuAction.ScriptMenu -> {
                                 scriptSheetShow = true
                                 refreshScriptSheet()
