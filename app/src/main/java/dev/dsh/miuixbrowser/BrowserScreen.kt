@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -971,6 +972,22 @@ fun BrowserScreen(
         animatedTopPadding.coerceAtLeast(0.dp).roundToPx()
     }
 
+    // 底部对称处理：悬浮底栏盖住的高度 = 导航条 inset + 距底 16dp + 栏高 58dp。
+    // 底栏显示时把这段高度从 WebView 视口底部扣掉，网页内容整体顶到栏上方——
+    // 可滚动页面滑到底也能看见点得到最后的内容，不可滚动的短页面更是直接
+    // 全部落在栏上方；底栏随滚动收起时留白同弹簧回零，网页恢复全幅。
+    val navBarHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
+        WindowInsets.navigationBars.getBottom(this).toDp()
+    }
+    val animatedBottomPadding by animateDpAsState(
+        targetValue = if (barHidden) 0.dp else navBarHeight + 74.dp,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
+        label = "bottomBarInset",
+    )
+    val contentBottomPx: androidx.compose.ui.unit.Density.() -> Int = {
+        animatedBottomPadding.coerceAtLeast(0.dp).roundToPx()
+    }
+
     val hide by animateFloatAsState(
         targetValue = if (barHidden && sheet == Sheet.None) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
@@ -1092,6 +1109,13 @@ fun BrowserScreen(
                     .fillMaxSize()
                     .topInsetPx { contentTopPx() },
             ) {
+                // 底部留白只扣 WebView 本体：网页视口让开悬浮底栏（见 contentBottomPx），
+                // 首页（StartPage）是同容器内的 Compose 覆盖层，不参与这段收缩。
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .bottomInsetPx { contentBottomPx() },
+                ) {
                 key(tab.id) {
                     AndroidView(
                         factory = { _ ->
@@ -1141,6 +1165,7 @@ fun BrowserScreen(
                                 if (size.width > 0 && size.height > 0) tab.onViewportChanged()
                             },
                     )
+                }
                 }
                 if (tab.url.isEmpty()) {
                     if (wallpaperBitmap == null) {

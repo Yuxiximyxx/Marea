@@ -50,8 +50,8 @@ android {
         applicationId = "io.github.yuxiximyxx.marea"
         minSdk = 33
         targetSdk = 37
-        versionCode = 281
-        versionName = "1.8.33"
+        versionCode = 282
+        versionName = "1.8.34"
         buildConfigField("String", "DEP_VERSIONS", "\"$dependencyVersions\"")
     }
 

@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -467,6 +470,8 @@ private fun formatBytes(bytes: Long): String = when {
  * 机与 NewDownloadSheet 同一份口径：probeShared await（只捕 TimeoutCancellation-
  * Exception）、probe settled / display 两行 Diag 一字未改、fileNameFromQuery 兜底、
  * onUrlResolved 回填、onConfirm 建任务；NewDownloadSheet 本体保留不动。
+ * 1.8.34 只动面板本体视觉：贴底通栏实色面改四周留距的悬浮卡 + 非采样玻璃
+ * 质感（规范 §9.6，磨砂渐变 + 高光描边 + 阴影），呈现链与功能零改动。
  */
 @Composable
 fun DownloadConfirmPanel(
@@ -538,16 +543,37 @@ fun DownloadConfirmPanel(
             .background(ComposeColor.Black.copy(alpha = 0.35f))
             .clickable { onDismiss() },
     ) {
+        // 1.8.34：面板本体改悬浮卡——四周留距（左右 16dp、底部导航 inset + 16dp）、
+        // 四角全圆角，不再贴底通栏。质感走规范 §9.6 非采样玻璃：背景是别家应用
+        // 画面、本窗采不到样，用磨砂渐变填充 + 高光描边 + 阴影与背景拉反差，
+        // 不冒充折射玻璃；配色与底栏 glassBar 的无采样回退同一套（深色
+        // 2B2B31→1A1A20、浅色 FFFFFF→E7EAF0 的近不透明磨砂渐变 + 1dp 高光边），
+        // 近不透明保证文字不糊。呈现链（本 Activity 内联面板）与功能零改动。
+        val dark = isAppDarkTheme()
+        val panelShape = RoundedCornerShape(24.dp)
+        val panelTint = if (dark) {
+            Brush.verticalGradient(listOf(ComposeColor(0xF02B2B31), ComposeColor(0xE81A1A20)))
+        } else {
+            Brush.verticalGradient(listOf(ComposeColor(0xF0FFFFFF), ComposeColor(0xE8E7EAF0)))
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .clickable { }
-                .background(
-                    MiuixTheme.colorScheme.surface,
-                    RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                )
                 .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                .shadow(24.dp, panelShape)
+                .clickable { }
+                .background(panelTint, panelShape)
+                .border(
+                    width = 1.dp,
+                    color = if (dark) {
+                        ComposeColor.White.copy(alpha = 0.18f)
+                    } else {
+                        ComposeColor.White.copy(alpha = 0.9f)
+                    },
+                    shape = panelShape,
+                )
                 .padding(horizontal = 20.dp, vertical = 20.dp),
         ) {
             Text(
