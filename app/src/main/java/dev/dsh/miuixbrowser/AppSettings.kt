@@ -121,6 +121,15 @@ class AppSettings(context: Context) {
     var homeShowDownloads by mutableStateOf(prefs.getBoolean(KEY_HOME_DOWNLOADS, false))
         private set
 
+    /** 全屏模式（底栏「更多」菜单里的开关）：打开后浏览页悬浮底栏隐藏，靠上滑滚动 / 回到页面顶部临时召回 */
+    var fullscreenMode by mutableStateOf(prefs.getBoolean(KEY_FULLSCREEN_MODE, false))
+        private set
+
+    fun updateFullscreenMode(enabled: Boolean) {
+        fullscreenMode = enabled
+        prefs.edit().putBoolean(KEY_FULLSCREEN_MODE, enabled).apply()
+    }
+
     /** 首页内容块的显示顺序（含隐藏项的位置），长按拖动后持久化。 */
     var homeOrder by mutableStateOf(parseHomeOrder(prefs.getString(KEY_HOME_ORDER, null)))
         private set
@@ -587,6 +596,7 @@ class AppSettings(context: Context) {
         const val KEY_HOME_PRIVACY = "home_show_privacy"
         const val KEY_HOME_RECENT = "home_show_recent"
         const val KEY_HOME_DOWNLOADS = "home_show_downloads"
+        const val KEY_FULLSCREEN_MODE = "fullscreen_mode"
         const val KEY_HOME_ORDER = "home_order"
         const val KEY_SAME_SITE_TAB = "same_site_new_tab"
         const val KEY_APP_ICON = "app_icon"

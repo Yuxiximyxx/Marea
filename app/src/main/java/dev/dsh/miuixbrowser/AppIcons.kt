@@ -85,6 +85,17 @@ object AppIcons {
         )
     }
 
+    /** 全屏模式：四角向外的展开角标（与 miuix 描边图标同一语言）。 */
+    val Fullscreen: ImageVector by lazy {
+        stroked(
+            "Fullscreen",
+            "M9.5,3.5H5A1.5,1.5 0 0 1 3.5,5V9.5",
+            "M14.5,3.5H19A1.5,1.5 0 0 1 20.5,5V9.5",
+            "M20.5,14.5V19A1.5,1.5 0 0 1 19,20.5H14.5",
+            "M3.5,14.5V19A1.5,1.5 0 0 1 5,20.5H9.5",
+        )
+    }
+
     /** 拓展（WebExtension）：拼图块。形状取自 Lucide（ISC 许可）的 puzzle。 */
     val Puzzle: ImageVector by lazy {
         // 路径解析失败时退回脚本图标：枚举初始化会读它，不能让一个图标拖垮启动

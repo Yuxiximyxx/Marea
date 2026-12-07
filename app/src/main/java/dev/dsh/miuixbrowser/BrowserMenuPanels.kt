@@ -233,6 +233,8 @@ internal fun MenuGrid(
     badgeFor: (MenuAction) -> Int = { 0 },
     /** fork：收藏项的已收藏态（图标换实心 + 主色调）；上游 2.0.0 拆分菜单面板时无此参数，合并时补回 */
     favoriteActive: Boolean = false,
+    /** 全屏模式开关的开启态（主色调，与收藏/无痕的激活态同一语言） */
+    fullscreenActive: Boolean = false,
     iconFor: (MenuAction) -> ImageVector = { it.icon },
 ) {
     val density = LocalDensity.current
@@ -302,6 +304,8 @@ internal fun MenuGrid(
                             tint = when {
                                 action == MenuAction.Incognito && incognitoActive -> purple
                                 action == MenuAction.Favorite && favoriteActive ->
+                                    MiuixTheme.colorScheme.primary
+                                action == MenuAction.Fullscreen && fullscreenActive ->
                                     MiuixTheme.colorScheme.primary
                                 else -> MiuixTheme.colorScheme.onSurface
                             },

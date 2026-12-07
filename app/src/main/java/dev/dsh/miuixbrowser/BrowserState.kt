@@ -323,6 +323,9 @@ class BrowserTab(private val appContext: Context) {
     /** 下拉刷新回调 */
     var onPullRefresh: (() -> Unit)? = null
 
+    /** 在页面顶部继续下拉（未及刷新阈值）时触发：全屏模式下界面据此召回底栏 */
+    var onPullAtTop: (() -> Unit)? = null
+
     /** 遇到 .user.js 链接 */
     var onUserScriptLink: ((String) -> Unit)? = null
 
@@ -1029,6 +1032,7 @@ class BrowserTab(private val appContext: Context) {
         val pullThresholdPx = webView.context.resources.displayMetrics.xdpi / 2.54f * 4f
         var touchDownY = 0f
         var pulled = 0f
+        var pullPeekFired = false
         webView.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
@@ -1036,11 +1040,18 @@ class BrowserTab(private val appContext: Context) {
                     lastTouchX = event.x
                     lastTouchY = event.y
                     pulled = 0f
+                    pullPeekFired = false
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
                     if (url.isNotEmpty() && webView.scrollY <= 0 && event.y > touchDownY) {
                         pulled = event.y - touchDownY
                         pullProgress = (pulled / pullThresholdPx).coerceIn(0f, 1f)
+                        // 顶部下拉到约 1/3 阈值即通知界面（全屏模式据此召回底栏）；
+                        // 不消费事件，继续拉满仍走下拉刷新
+                        if (!pullPeekFired && pulled > pullThresholdPx * 0.35f) {
+                            pullPeekFired = true
+                            onPullAtTop?.invoke()
+                        }
                     }
                 }
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {

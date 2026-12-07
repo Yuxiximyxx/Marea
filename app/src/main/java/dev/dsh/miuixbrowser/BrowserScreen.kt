@@ -341,6 +341,10 @@ fun BrowserScreen(
     var address by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf(false) }
     var barHidden by remember { mutableStateOf(false) }
+    /** 全屏模式下底栏的临时召回态：召回手势（上滑滚动 / 回到页面顶部）命中时置真、栏临时显示，向下滚过阈值再收起 */
+    var fsPeek by remember { mutableStateOf(false) }
+    /** 当前页面是否曾向下滚动过：全屏「回到顶部召回」的判据，从未滚过的短页不触发、栏保持隐藏 */
+    var fsScrolled by remember { mutableStateOf(false) }
     /** 底栏被左右滑动缩小为圆形搜索钮 */
     var barMinimized by remember { mutableStateOf(false) }
     var favEditing by remember { mutableStateOf(false) }
@@ -444,11 +448,15 @@ fun BrowserScreen(
         editing = false
         barHidden = false
         barMinimized = false
+        fsPeek = false
+        fsScrolled = false
     }
     // URL 发生变化时先清掉上一页标题，避免新页面加载期间地址栏继续显示旧标题。
     // WebChromeClient.onReceivedTitle 更新 tab.title 后，下面的同步逻辑会立即显示新标题。
     var addressTitleUrl by remember(tab.id) { mutableStateOf(tab.url) }
     LaunchedEffect(tab.id, tab.url) {
+        // 新页面重新计「是否曾向下滚动」，避免上一个长页的滚动历史让短页在顶部误召回底栏
+        fsScrolled = false
         if (addressTitleUrl != tab.url) {
             addressTitleUrl = tab.url
             // 真正导航加载时旧标题会残留；同文档 history.pushState 则保留当前标题。
@@ -838,6 +846,11 @@ fun BrowserScreen(
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             tab.refresh()
         }
+        tab.onPullAtTop = {
+            // 全屏模式的兜底召回：在页面顶部继续下拉即临时唤出底栏
+            // （不可滚动的短页没有滚动手势可用，这是它们唯一的召回通道）
+            if (settings.fullscreenMode && tab.url.isNotEmpty()) fsPeek = true
+        }
         tab.onUserScriptLink = { url -> pendingScript = url }
         tab.onDownload = { url, ua, disposition, mime ->
             // blob/data 由 BrowserState 抽取后走 onBlobReady
@@ -917,16 +930,35 @@ fun BrowserScreen(
                 val offset = tab.scrollOffsetY.coerceAtLeast(0)
                 val dy = offset - last
                 moved = dy != 0
+                // 全屏模式只对浏览页生效：首页（url 为空）底栏保持常显，不存在召回问题
+                val fsActive = settings.fullscreenMode && tab.url.isNotEmpty()
+                if (offset > 48) fsScrolled = true
                 when {
                     offset <= 12 -> {
-                        barHidden = false
-                        lastShow = offset
-                        scrollDownAccum = 0f
-                        scrollUpAccum = 0f
+                        if (fsActive) {
+                            // 全屏召回：曾向下滚过的页面「回到」顶部才唤出（last > 12 = 刚到达，
+                            // 停在顶部时不反复触发，免得在顶部开全屏后栏立刻弹回）；
+                            // 从未滚过的短页不在此触发（它们的召回走顶部下拉，见 onPullAtTop）
+                            if (fsScrolled && last > 12) fsPeek = true
+                            lastShow = offset
+                            scrollDownAccum = 0f
+                            scrollUpAccum = 0f
+                        } else {
+                            barHidden = false
+                            lastShow = offset
+                            scrollDownAccum = 0f
+                            scrollUpAccum = 0f
+                        }
                     }
                     dy > 0 -> {
                         scrollUpAccum = 0f
                         scrollDownAccum += dy
+                        // 全屏召回态下继续向下滚过阈值：收起临时唤出的底栏
+                        if (fsActive && fsPeek && scrollDownAccum >= 100f) {
+                            fsPeek = false
+                            scrollDownAccum = 0f
+                            scrollUpAccum = 0f
+                        }
                         // 向下累计约 100px 且离开顶部足够远才隐藏，降低误触
                         if (scrollDownAccum >= 100f && offset - lastShow >= 96f) {
                             barHidden = true
@@ -938,6 +970,11 @@ fun BrowserScreen(
                         scrollDownAccum = 0f
                         // 隐藏后须向上累计约 120px 才恢复，避免轻微回弹就弹出
                         scrollUpAccum += -dy
+                        // 全屏召回：刻意向上滚过阈值即临时唤出底栏（进菜单关全屏的通道）
+                        if (fsActive && !fsPeek && scrollUpAccum >= 120f) {
+                            fsPeek = true
+                            scrollUpAccum = 0f
+                        }
                         if (barHidden && scrollUpAccum >= 120f) {
                             barHidden = false
                             lastShow = offset
@@ -959,11 +996,16 @@ fun BrowserScreen(
         }
     }
 
+    // 全屏模式（仅浏览页）的实际隐藏态：开关开且未被召回时底栏强制隐藏，
+    // 与普通自动隐藏（barHidden）叠加；顶栏留白 / 底栏动画 / 可见性都看这一个值
+    val fullscreenActive = settings.fullscreenMode && tab.url.isNotEmpty()
+    val effectiveBarHidden = barHidden || (fullscreenActive && !fsPeek)
+
     val statusBarHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
         WindowInsets.statusBars.getTop(this).toDp()
     }
     val animatedTopPadding by animateDpAsState(
-        targetValue = if (barHidden) 0.dp else statusBarHeight,
+        targetValue = if (effectiveBarHidden) 0.dp else statusBarHeight,
         animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
         label = "statusInset",
     )
@@ -979,13 +1021,17 @@ fun BrowserScreen(
     // 自动隐藏 / 下滑手势收起够着（已知取舍，不再用视口让位换）。
 
     val hide by animateFloatAsState(
-        targetValue = if (barHidden && sheet == Sheet.None) 1f else 0f,
+        targetValue = if (effectiveBarHidden && sheet == Sheet.None) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
         label = "bottomBar",
     )
     // 弹簧动画每帧都会改 hide；直接在组合里比较 hide < 0.995f 会让整个 BrowserScreen 逐帧重组。
     // 包进 derivedStateOf 后只有「显示 / 不显示」这个结果翻转时才重组，位移 / 透明度仍在绘制阶段读取。
-    val barVisible by remember { androidx.compose.runtime.derivedStateOf { !barHidden || hide < 0.995f } }
+    val barVisible by remember {
+        androidx.compose.runtime.derivedStateOf {
+            !(barHidden || (settings.fullscreenMode && tab.url.isNotEmpty() && !fsPeek)) || hide < 0.995f
+        }
+    }
 
     // 二级页面的返回（含预见性返回）由 NavDisplay 接管；这里只处理浏览主界面自己的返回。
     BackHandler(enabled = backStack.size <= 1) {
@@ -1339,7 +1385,7 @@ fun BrowserScreen(
                         .align(Alignment.BottomCenter)
                         .width(animatedBarWidth)
                         // 在底栏上向下滑动主动收起；左右滑动缩小为搜索圆钮。
-                        .pointerInput(tab.id, barHidden) {
+                        .pointerInput(tab.id, barHidden, fsPeek) {
                             detectDragGestures(
                                 onDrag = { change, dragAmount ->
                                     if (kotlin.math.abs(dragAmount.x) > kotlin.math.abs(dragAmount.y)) {
@@ -1353,7 +1399,12 @@ fun BrowserScreen(
                                     } else {
                                         dragDistance += dragAmount.y
                                         // 提高竖向隐藏阈值，降低误触
-                                        if (dragDistance > 56f && !barHidden) {
+                                        if (dragDistance > 56f && fsPeek) {
+                                            // 全屏召回态下在栏上下滑：收起临时唤出的底栏
+                                            fsPeek = false
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            change.consume()
+                                        } else if (dragDistance > 56f && !barHidden) {
                                             barHidden = true
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             change.consume()
@@ -1724,6 +1775,7 @@ fun BrowserScreen(
                         }
                     },
                     favoriteActive = isFavorite,
+                    fullscreenActive = settings.fullscreenMode,
                     badgeFor = { action ->
                         when (action) {
                             MenuAction.Downloads ->
@@ -1742,6 +1794,14 @@ fun BrowserScreen(
                             MenuAction.NewTab -> state.newTab(incognito = false)
                             MenuAction.Incognito -> state.toggleIncognito()
                             MenuAction.Desktop -> tab.toggleDesktopMode(!tab.desktopMode)
+                            MenuAction.Fullscreen -> {
+                                // 全屏模式开关：打开即收起底栏（菜单已在 onAction 入口关闭）；
+                                // 关闭时同时复位自动隐藏态，保证底栏立即恢复常显
+                                val next = !settings.fullscreenMode
+                                settings.updateFullscreenMode(next)
+                                fsPeek = false
+                                if (!next) barHidden = false
+                            }
                             MenuAction.Find -> showFind = true
                             MenuAction.Translate -> if (tab.url.isNotBlank()) {
                                 state.newTab(

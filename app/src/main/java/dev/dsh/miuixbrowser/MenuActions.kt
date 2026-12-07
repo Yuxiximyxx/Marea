@@ -32,6 +32,7 @@ enum class MenuAction(
     NewTab("new_tab", "新建标签", MiuixIcons.Glass.Add),
     Incognito("incognito", "无痕浏览", MiuixIcons.Glass.Hide),
     Desktop("desktop", "桌面版", MiuixIcons.Glass.GridView),
+    Fullscreen("fullscreen", "全屏模式", AppIcons.Fullscreen),
     Find("find", "页内查找", MiuixIcons.Glass.Search),
     Translate("translate", "翻译", MiuixIcons.Glass.Translate),
     Favorite("favorite", "收藏", MiuixIcons.Glass.Favorites),
@@ -69,7 +70,12 @@ class MenuOrderStore(context: Context) {
         hidden.addAll(read(KEY_HIDDEN).filter { it != MenuAction.Settings }.distinct())
         order.addAll(read(KEY).filter { it !in hidden }.distinct())
         MenuAction.entries.filter { it !in order && it !in hidden }.forEach { action ->
-            if (action == MenuAction.FavoritesFolder) {
+            if (action == MenuAction.Fullscreen) {
+                // 「全屏模式」是后加的开关项：紧挨「桌面版」插入（同为显示模式开关），
+                // 老用户升级后落在桌面版旁边而非队尾；用户自己拖动排序并持久化后不再走这个分支
+                val desktopIndex = order.indexOf(MenuAction.Desktop)
+                if (desktopIndex >= 0) order.add(desktopIndex + 1, action) else order.add(action)
+            } else if (action == MenuAction.FavoritesFolder) {
                 // 「收藏夹」是后加的入口：紧挨「收藏」插入，老用户升级后也落在收藏旁边而非队尾；
                 // 一旦用户自己拖动排序并持久化，存量顺序里已有它，不再走这个分支
                 val favIndex = order.indexOf(MenuAction.Favorite)
