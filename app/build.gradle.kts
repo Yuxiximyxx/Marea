@@ -50,10 +50,9 @@ android {
         applicationId = "io.github.yuxiximyxx.marea"
         minSdk = 33
         targetSdk = 37
-        // 1.8.35：Legado 阅读器并入正式线。versionCode 必须大于 exp.19 的 293，
-        // 否则装过实验线的机器覆盖装不上，故从 294 起。
-        versionCode = 294
-        versionName = "1.8.35"
+        // 1.8.36：撤除 1.8.34 的 WebView 视口底部让位，悬浮栏恢复浮在全幅网页之上。
+        versionCode = 295
+        versionName = "1.8.36"
         buildConfigField("String", "DEP_VERSIONS", "\"$dependencyVersions\"")
         // exp.8 瘦身：原生库只留 arm64-v8a（仍出单个通用 APK，不用 splits）
         ndk {
