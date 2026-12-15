@@ -582,12 +582,39 @@ class ReadBookController(
         is ReaderElement.Text -> when {
             element.markingId != null -> { onMarkingClick(element.markingId); true }
             element.link != null -> {
-                // exp.11：跳转确认页已移除，正文链接直接交给系统打开。
-                runCatching {
-                    activity.startActivity(
-                        Intent(Intent.ACTION_VIEW, element.link!!.toUri())
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
+                val link = element.link!!
+                if (link.startsWith("epub-internal://")) {
+                    // epub 内部锚点/章节/脚注：按资源路径+片段匹配目录章节跳转
+                    val target = link.removePrefix("epub-internal://")
+                    val path = target.substringBefore("#")
+                    val frag = target.substringAfter("#", "")
+                    val book = ReadBook.book
+                    val chapters = book?.let {
+                        runCatching { appDb.bookChapterDao.getChapterList(it.bookUrl) }
+                            .getOrDefault(emptyList())
+                    }.orEmpty()
+                    val hit = chapters.firstOrNull { it.url == target }
+                        ?: chapters.firstOrNull {
+                            it.url.substringBefore("#") == path &&
+                                frag.isNotEmpty() && it.startFragmentId == frag
+                        }
+                        ?: chapters.firstOrNull { it.url.substringBefore("#") == path }
+                    if (hit != null) {
+                        viewModel.onIntent(ReadBookIntent.OpenChapter(hit.index, 0))
+                    } else {
+                        activity.toastOnUi("未找到链接目标章节")
+                    }
+                } else {
+                    // 外部链接优先用 Marea 自身浏览器打开，失败回落系统
+                    val intent = Intent(Intent.ACTION_VIEW, link.toUri())
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching {
+                        activity.startActivity(
+                            Intent(intent).setPackage(activity.packageName)
+                        )
+                    }.onFailure {
+                        runCatching { activity.startActivity(intent) }
+                    }
                 }
                 true
             }

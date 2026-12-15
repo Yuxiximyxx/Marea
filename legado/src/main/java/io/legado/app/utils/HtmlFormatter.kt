@@ -13,6 +13,7 @@ object HtmlFormatter {
     private val wrapHtmlRegex = "</?(?:div|p|br|hr|h\\d|article|dd|dl)[^>]*>".toRegex()
     private val commentRegex = "<!--[^>]*-->".toRegex() //注释
     private val notImgHtmlRegex = "</?(?!img)[a-zA-Z]+(?=[ >])[^<>]*>".toRegex()
+    private val notImgLinkHtmlRegex = "</?(?!img|a(?=[ >]))[a-zA-Z]+(?=[ >])[^<>]*>".toRegex()
     private val otherHtmlRegex = "</?[a-zA-Z]+(?=[ >])[^<>]*>".toRegex()
 
     // 字数统计专用：正文里携带的图片 Base64/SVG 源码不能计入字数。
@@ -151,9 +152,9 @@ object HtmlFormatter {
             .joinToString(" ")
     }
 
-    fun formatKeepImg(html: String?, redirectUrl: URL? = null): String {
+    fun formatKeepImg(html: String?, redirectUrl: URL? = null, keepLinks: Boolean = false): String {
         html ?: return ""
-        val keepImgHtml = format(html, notImgHtmlRegex)
+        val keepImgHtml = format(html, if (keepLinks) notImgLinkHtmlRegex else notImgHtmlRegex)
 
         //正则的“|”处于顶端而不处于（）中时，具有类似||的熔断效果，故以此机制简化原来的代码
         var appendPos = 0

@@ -176,7 +176,7 @@ class EpubFile(var book: Book) {
             elements.select("rp, rt").remove()
         }
         val html = elements.outerHtml()
-        return HtmlFormatter.formatKeepImg(html)
+        return HtmlFormatter.formatKeepImg(html, keepLinks = true)
     }
 
     private fun getBody(res: Resource, startFragmentId: String?, endFragmentId: String?): Element {
@@ -245,6 +245,28 @@ class EpubFile(var book: Book) {
             val href = res.href.encodeURI()
             val resolvedHref = URLDecoder.decode(URI(href).resolve(src).toString(), "UTF-8")
             it.attr("src", resolvedHref)
+        }
+        // 保留链接：外部链接原样，内部锚点/章节/脚注解析为 epub-internal://<资源路径>#<片段>
+        bodyElement.select("a[href]").forEach { a ->
+            val raw = a.attr("href").trim()
+            val external = raw.startsWith("http://", true) || raw.startsWith("https://", true) ||
+                raw.startsWith("mailto:", true) || raw.startsWith("tel:", true)
+            if (raw.isNotEmpty() && !external) {
+                runCatching {
+                    val resolved = if (raw.startsWith("#")) {
+                        res.href + raw
+                    } else {
+                        URLDecoder.decode(
+                            URI(res.href.encodeURI()).resolve(raw.encodeURI()).toString(), "UTF-8",
+                        )
+                    }
+                    a.clearAttributes()
+                    a.attr("href", "epub-internal://" + resolved)
+                }.onFailure { a.removeAttr("href") }
+            } else if (external) {
+                a.clearAttributes()
+                a.attr("href", raw)
+            }
         }
         return bodyElement
     }
