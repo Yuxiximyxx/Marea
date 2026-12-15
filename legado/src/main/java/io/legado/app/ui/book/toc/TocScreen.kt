@@ -88,6 +88,7 @@ import io.legado.app.R
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.Bookmark
 import io.legado.app.help.book.isLocal
+import io.legado.app.help.book.isLocalTxt
 import io.legado.app.ui.replace.ReplaceEditRoute
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.adaptiveContentPaddingOnlyVertical
@@ -209,6 +210,8 @@ fun TocScreen(
 
     val hasVolumes = remember(state.items) { state.items.any { it.isVolume } }
     var showVolumeMenu by remember { mutableStateOf(false) }
+    var showAiTocRule by remember { mutableStateOf(false) }
+    val tocContext = LocalContext.current
 
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
@@ -410,6 +413,15 @@ fun TocScreen(
         onIntent(TocIntent.ClearSelection)
     }
 
+    if (book != null && book.isLocalTxt) {
+        AiTocRuleDialogs(
+            book = book,
+            showConfirm = showAiTocRule,
+            onDismissConfirm = { showAiTocRule = false },
+            onApplyRule = { onIntent(TocIntent.SaveTocRegex(it)) },
+        )
+    }
+
     AppScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -491,6 +503,23 @@ fun TocScreen(
                                         dismiss()
                                     }
                                 )
+                                if (book.isLocalTxt) {
+                                    RoundDropdownMenuItem(
+                                        text = "✨ AI 识别目录规则",
+                                        onClick = {
+                                            dismiss()
+                                            if (MareaAiConfig.configured(tocContext)) {
+                                                showAiTocRule = true
+                                            } else {
+                                                Toast.makeText(
+                                                    tocContext,
+                                                    "先在 Marea 设置 → AI 配置里填接口地址、Key 与模型",
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            }
+                                        }
+                                    )
+                                }
                                 RoundDropdownMenuItem(
                                     text = stringResource(R.string.split_long_chapters),
                                     isSelected = uiState.isSplitLongChapter,

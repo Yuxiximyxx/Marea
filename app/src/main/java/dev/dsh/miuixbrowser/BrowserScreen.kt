@@ -1844,14 +1844,14 @@ fun BrowserScreen(
                             MenuAction.AddToDesktop -> ShortcutHelper.addToDesktop(context, scope, tab)
                             MenuAction.Home -> state.goHome(tab)
                             MenuAction.Downloads -> pushPage(AppRoute.Downloads)
-                            MenuAction.OpenFile -> txtPickerLauncher.launch(arrayOf("text/plain"))
+                            MenuAction.OpenFile -> txtPickerLauncher.launch(arrayOf("text/plain", "application/epub+zip"))
                             MenuAction.Bookshelf -> {
-                                // exp.3：书架入口改接 Legado 自家主界面（书架/分组/管理
-                                // 与它的设置都在其 MainNavGraph 内，与阅读宿主共用同一
-                                // Legado 数据库，不会出现两份书）。Marea 自研
-                                // TxtBookshelf 保留代码、不再接入口（回退保留口径）。
+                                // 书架入口走 Legado 自家主界面（v1.9.1 起 Marea 自有
+                                // TXT 阅读器/书架已删除，阅读统一 Legado；打开书架前
+                                // 先跑一次性旧书架迁移，见 LegacyTxtShelfMigration）。
                                 // exp.10：带上 Marea 当前空间，Legado 书架按空间分架。
                                 val legadoSpace = if (PrivacyMode.active) 1 else 0
+                                LegacyTxtShelfMigration.runIfNeeded(context, scope)
                                 Diag.log("legado-main: open from browser menu space=$legadoSpace")
                                 runCatching {
                                     context.startActivity(
@@ -2541,24 +2541,6 @@ fun BrowserScreen(
             onMultiThreadMinMbChange = { settings.updateDownloadMultiThreadMinMb(it) },
             maxConcurrent = settings.downloadMaxConcurrent,
             onMaxConcurrentChange = { settings.updateDownloadMaxConcurrent(it) },
-        )
-    }
-    entry<AppRoute.Bookshelf> {
-        BookshelfScreen(
-            space = if (PrivacyMode.active) 1 else 0,
-            onBack = { popPage() },
-            onOpenReaderSettings = { pushPage(AppRoute.TxtReaderSettings) },
-        )
-    }
-    entry<AppRoute.TxtReaderSettings> {
-        TxtReaderSettingsScreen(
-            onBack = { popPage() },
-            onOpenTocRules = { pushPage(AppRoute.TxtTocRules) },
-        )
-    }
-    entry<AppRoute.TxtTocRules> {
-        TxtTocRulesScreen(
-            onBack = { popPage() },
         )
     }
     entry<AppRoute.AdBlockPage> {

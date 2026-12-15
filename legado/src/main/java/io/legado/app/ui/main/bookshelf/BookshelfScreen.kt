@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.ViewCarousel
@@ -569,6 +570,17 @@ fun BookshelfScreen(
     }
     val onSearchClick = { toggleShelfFilter() }
     val onSearchLongClick = { toggleShelfFilter() }
+    // 随机打开：当前分组（搜索过滤后）真随机抽一本，锁定私密书不参与
+    val onRandomOpen = {
+        val candidates = (uiState.visibleGroupBooks[currentGroupId] ?: emptyList())
+            .filter { !uiState.isBookLocked(it) }
+        val picked = candidates.randomOrNull()
+        if (picked == null) {
+            scope.launch { snackbarHostState.showSnackbar("当前分组没有书") }
+        } else {
+            openBook(picked.book, null)
+        }
+    }
 
     AppScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -666,6 +678,11 @@ fun BookshelfScreen(
                     }
 
                     if (!isEditMode) {
+                        TopBarActionButton(
+                            onClick = onRandomOpen,
+                            imageVector = Icons.Default.Shuffle,
+                            contentDescription = "随机打开一本书"
+                        )
                         Box {
                             TopBarActionButton(
                                 onClick = { showTopBarMenu = true },
@@ -676,6 +693,11 @@ fun BookshelfScreen(
                                 expanded = showTopBarMenu,
                                 onDismissRequest = { showTopBarMenu = false }
                             ) { dismiss ->
+                                RoundDropdownMenuItem(
+                                    text = "🎲 随机打开一本书",
+                                    onClick = { onRandomOpen(); dismiss() },
+                                    leadingIcon = { AppIcon(Icons.Default.Shuffle, null) }
+                                )
                                 RoundDropdownMenuItem(
                                     text = stringResource(R.string.add_remote_book),
                                     onClick = { onNavigateToRemoteImport(); dismiss() },

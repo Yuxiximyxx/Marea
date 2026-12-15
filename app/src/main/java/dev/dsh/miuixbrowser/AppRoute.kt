@@ -36,12 +36,4 @@ sealed interface AppRoute : NavKey {
     /** 书签 / 历史库。[tab] 0 = 书签，1 = 历史。 */
     data class Library(val tab: Int) : AppRoute
 
-    /** TXT 阅读器书架（fork.27），空间按进入时的隐私模式状态取 */
-    data object Bookshelf : AppRoute
-
-    /** TXT 阅读设置页（fork.28）：阅读器设置的统一落点，从书架页齿轮进入 */
-    data object TxtReaderSettings : AppRoute
-
-    /** TXT 目录规则页（fork.28）：阅读设置下的独立页，与阅读器内管理共用数据 */
-    data object TxtTocRules : AppRoute
 }
