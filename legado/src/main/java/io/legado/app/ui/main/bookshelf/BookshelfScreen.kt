@@ -571,7 +571,7 @@ fun BookshelfScreen(
     val onSearchClick = { toggleShelfFilter() }
     val onSearchLongClick = { toggleShelfFilter() }
     // 随机打开：当前分组（搜索过滤后）真随机抽一本，锁定私密书不参与
-    val onRandomOpen = {
+    val onRandomOpen: () -> Unit = {
         val candidates = (uiState.visibleGroupBooks[currentGroupId] ?: emptyList())
             .filter { !uiState.isBookLocked(it) }
         val picked = candidates.randomOrNull()
