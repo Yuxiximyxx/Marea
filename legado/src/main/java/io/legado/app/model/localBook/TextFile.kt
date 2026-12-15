@@ -111,7 +111,7 @@ class TextFile(private var book: Book) {
                     title = book.name
                     start = 0L
                     end = fileSize
-                    wordCount = StringUtils.wordCountFormat(totalWords)
+                    this.wordCount = StringUtils.wordCountFormat(totalWords)
                 },
             )
         }
