@@ -197,6 +197,7 @@ class TxtSettingsBookContext(
     val tocRules: List<TxtTocRule>,
     val tocRuleChoice: Long?,
     val onTocRuleChoice: (Long?) -> Unit,
+    val onAddTocRule: (TxtTocRule) -> Unit = {},
 )
 
 private fun txtReaderSectionTitle(section: String?): String = when (section) {
@@ -425,6 +426,7 @@ fun TxtReaderSettingsContent(
                         rules = book.tocRules,
                         choice = book.tocRuleChoice,
                         onPick = { id -> book.onTocRuleChoice(id) },
+                        onAddRule = { rule -> book.onAddTocRule(rule) },
                         modifier = Modifier.weight(1f),
                     )
                 }

@@ -129,9 +129,9 @@ fun SettingsScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val settingsScroll = rememberScrollState()
     val groupOffsets = androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableStateListOf<Float>().apply { repeat(6) { add(0f) } }
+        androidx.compose.runtime.mutableStateListOf<Float>().apply { repeat(7) { add(0f) } }
     }
-    val groupLabels = listOf("界面", "布局", "浏览", "隐私", "功能", "关于")
+    val groupLabels = listOf("界面", "布局", "浏览", "隐私", "功能", "AI", "关于")
     val selectedGroup = groupOffsets.indices.lastOrNull { settingsScroll.value >= groupOffsets[it] - 80 } ?: 0
     val topScrolled = rememberTopBarScrolled(scrollBehavior)
 
@@ -414,7 +414,56 @@ fun SettingsScreen(
                     )
                 }
 
-                Box(Modifier.onGloballyPositioned { groupOffsets[5] = it.positionInParent().y }) { GroupTitle("关于") }
+                Box(Modifier.onGloballyPositioned { groupOffsets[5] = it.positionInParent().y }) {
+                    GroupTitle("AI 配置", help = "OpenAI 兼容接口，用于阅读器 AI 识别目录规则。未配置时零网络请求；API Key 只存本机，不进日志与诊断导出。常用接口：OpenAI https://api.openai.com/v1、DeepSeek https://api.deepseek.com/v1、通义 https://dashscope.aliyuncs.com/compatible-mode/v1。")
+                }
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    insideMargin = PaddingValues(16.dp),
+                ) {
+                    var aiBase by remember { mutableStateOf(AiConfig.baseUrl(context)) }
+                    var aiKey by remember { mutableStateOf(AiConfig.apiKey(context)) }
+                    var aiModel by remember { mutableStateOf(AiConfig.model(context)) }
+                    Column(Modifier.fillMaxWidth()) {
+                        TextField(
+                            value = aiBase,
+                            onValueChange = {
+                                aiBase = it
+                                AiConfig.save(context, it, aiKey, aiModel)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = "接口地址 baseURL（如 https://api.deepseek.com/v1）",
+                            singleLine = true,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TextField(
+                            value = aiKey,
+                            onValueChange = {
+                                aiKey = it
+                                AiConfig.save(context, aiBase, it, aiModel)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = "API Key（只存本机）",
+                            singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TextField(
+                            value = aiModel,
+                            onValueChange = {
+                                aiModel = it
+                                AiConfig.save(context, aiBase, aiKey, it)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = "模型名（如 deepseek-chat / gpt-4o-mini）",
+                            singleLine = true,
+                        )
+                    }
+                }
+
+                Box(Modifier.onGloballyPositioned { groupOffsets[6] = it.positionInParent().y }) { GroupTitle("关于") }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()

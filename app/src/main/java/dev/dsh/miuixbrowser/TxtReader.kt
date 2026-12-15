@@ -2340,6 +2340,15 @@ private fun TxtReaderScreen(uri: Uri, name: String, space: Int, onClose: () -> U
                             onEncodingChange = { encodingChoice = it },
                             tocRules = tocRules,
                             tocRuleChoice = ruleChoice,
+                            onAddTocRule = { rule ->
+                                val updated = tocRules + rule
+                                tocRules = updated
+                                TxtTocRules.save(appContext, updated)
+                                ruleChoice = rule.id
+                                fileKey?.let { key ->
+                                    TxtReaderStore.saveTocRuleChoice(appContext, space, key, rule.id)
+                                }
+                            },
                             onTocRuleChoice = { id ->
                                 if (id != ruleChoice) {
                                     ruleChoice = id
@@ -3029,6 +3038,7 @@ internal fun TxtBookRulePickerContent(
     choice: Long?,
     onPick: (Long?) -> Unit,
     modifier: Modifier = Modifier,
+    onAddRule: (TxtTocRule) -> Unit = {},
 ) {
     var previews by remember { mutableStateOf<Map<Long, TxtRulePreview>>(emptyMap()) }
     LaunchedEffect(book, rules) {
@@ -3053,6 +3063,7 @@ internal fun TxtBookRulePickerContent(
     }
 
     Column(modifier = modifier) {
+        AiTocRuleCard(book = book, onAddRule = onAddRule)
         LazyColumn(modifier = Modifier.weight(1f)) {
             item {
                 Card(
