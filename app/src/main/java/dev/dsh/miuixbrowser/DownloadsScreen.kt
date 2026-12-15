@@ -400,14 +400,14 @@ fun DownloadsScreen(
                     }
                 }
             }
-        }
-
-        if (!DialogPresence.active && listState.firstVisibleItemIndex > 8) {
-            BackToTopButton(
+            if (!DialogPresence.active && listState.firstVisibleItemIndex > 8) {
+                BackToTopButton(
                 glass = glass,
-                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
-                    .padding(end = 20.dp, bottom = 96.dp),
-            ) { scope.launch { listState.animateScrollToItem(0) } }
+                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                        .padding(end = 20.dp, bottom = 96.dp),
+                ) { scope.launch { listState.animateScrollToItem(0) } }
+            }
+
         }
 
         AppGlassDialog(
