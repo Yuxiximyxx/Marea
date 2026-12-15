@@ -313,7 +313,7 @@ fun DownloadsScreen(
                                             .weight(1f)
                                             .clickable(enabled = task.state == DownloadState.DONE && task.uri != null) {
                                                 val doneUri = task.uri
-                                                if (doneUri != null && TxtReaderActivity.isTxt(task.name, task.mime)) {
+                                                if (doneUri != null && (TxtReaderActivity.isTxt(task.name, task.mime) || task.name.endsWith(".epub", true) || task.mime == "application/epub+zip")) {
                                                     // fork.26：.txt 直接进内置阅读器（带任务所属
                                                     // 空间，隐私下载的阅读进度不落普通空间）
                                                     runCatching {

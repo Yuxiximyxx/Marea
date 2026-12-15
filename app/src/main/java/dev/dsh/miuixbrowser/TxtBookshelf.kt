@@ -286,12 +286,25 @@ fun BookshelfScreen(space: Int, onBack: () -> Unit, onOpenReaderSettings: () -> 
                         )
                     }
                     runCatching {
-                        val bytes = withContext(Dispatchers.IO) { readBytesForShelf(context, uri) }
-                        val key = TxtReaderStore.fileKey(uri, bytes.size)
-                        TxtBookshelfStore.upsert(
-                            appContext, space, key, uri.toString(),
-                            shelfDisplayName(context, uri), bytes.size,
-                        )
+                        val displayName = shelfDisplayName(context, uri)
+                        if (displayName.endsWith(".epub", ignoreCase = true)) {
+                            // epub 不整本读入：只取大小入架，打开走 Legado EpubFile 自带目录
+                            val size = context.contentResolver.query(
+                                uri, arrayOf(OpenableColumns.SIZE), null, null, null,
+                            )?.use { c -> if (c.moveToFirst()) c.getLong(0) else 0L } ?: 0L
+                            TxtBookshelfStore.upsert(
+                                appContext, space,
+                                TxtReaderStore.fileKey(uri, size.toInt()),
+                                uri.toString(), displayName, size.toInt(),
+                            )
+                        } else {
+                            val bytes = withContext(Dispatchers.IO) { readBytesForShelf(context, uri) }
+                            val key = TxtReaderStore.fileKey(uri, bytes.size)
+                            TxtBookshelfStore.upsert(
+                                appContext, space, key, uri.toString(),
+                                displayName, bytes.size,
+                            )
+                        }
                     }
                 }
                 entries = TxtBookshelfStore.load(appContext, space)
@@ -378,7 +391,7 @@ fun BookshelfScreen(space: Int, onBack: () -> Unit, onOpenReaderSettings: () -> 
                             }
                             TextButton(
                                 text = "添加书籍",
-                                onClick = { addLauncher.launch(arrayOf("text/plain")) },
+                                onClick = { addLauncher.launch(arrayOf("text/plain", "application/epub+zip")) },
                             )
                         }
                     }

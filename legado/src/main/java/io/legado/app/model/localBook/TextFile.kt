@@ -105,12 +105,13 @@ class TextFile(private var book: Book) {
             // 无目录规则匹配：整本一章（章名=书名），不再按字数拆分
             val fileSize = runCatching { FileDoc.fromUri(book.bookUrl.parseToUri(), false).size }
                 .getOrDefault(0L)
+            val totalWords = wordCount
             toc = arrayListOf(
                 BookChapter().apply {
                     title = book.name
                     start = 0L
                     end = fileSize
-                    wordCount = StringUtils.wordCountFormat(wordCount)
+                    wordCount = StringUtils.wordCountFormat(totalWords)
                 },
             )
         }
