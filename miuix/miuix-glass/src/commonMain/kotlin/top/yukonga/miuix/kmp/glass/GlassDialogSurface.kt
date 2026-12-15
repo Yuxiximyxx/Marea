@@ -20,7 +20,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 object GlassDialogDefaults {
 
     /** Scrim color before visibility and back-gesture progress are applied. */
-    val ScrimColor: Color = Color(0x33000000)
+    val ScrimColor: Color = Color(0x5C000000) // 规范：压暗黑 α0.36
 
     /** Dialog material for the current theme. */
     @Composable

@@ -1,7 +1,6 @@
 package dev.dsh.miuixbrowser
 
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -54,7 +53,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -299,7 +297,7 @@ fun AdBlockScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled: Boolea
                         }
                     }
 
-                    item { SmallTitle(insideMargin = SettingsTitleMargin, text = "启用范围") }
+                    item { GroupTitle("启用范围") }
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -322,7 +320,7 @@ fun AdBlockScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled: Boolea
                         }
                     }
 
-                    item { SmallTitle(insideMargin = SettingsTitleMargin, text = "订阅源") }
+                    item { GroupTitle("订阅源") }
                     if (subs.isEmpty()) {
                         item {
                             Text(
@@ -357,14 +355,14 @@ fun AdBlockScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled: Boolea
                     }
 
                     if (presets.isNotEmpty()) {
-                        item { SmallTitle(insideMargin = SettingsTitleMargin, text = "推荐订阅") }
+                        item { GroupTitle("推荐订阅") }
                         items(presets.size) { index ->
                             val p = presets[index]
                             PresetCard(p) { subscribe(p.url, p.name) }
                         }
                     }
 
-                    item { SmallTitle(insideMargin = SettingsTitleMargin, text = "规则管理") }
+                    item { GroupTitle("规则管理") }
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),

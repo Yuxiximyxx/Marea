@@ -2,7 +2,6 @@ package dev.dsh.miuixbrowser
 
 import android.content.Intent
 import android.webkit.WebView
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -60,7 +59,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -129,7 +127,7 @@ fun PrivacyEnhanceScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled:
                     .padding(top = topInset)
                     .padding(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
             ) {
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "请求与连接")
+                GroupTitle("请求与连接")
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
@@ -148,7 +146,7 @@ fun PrivacyEnhanceScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled:
                     )
                 }
 
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "指纹保护")
+                GroupTitle("指纹保护")
                 // ① 隐私报告
                 val fpOn = AdBlock.fpMaster
                 val fpCount = listOf(AdBlock.fpCanvas, AdBlock.fpWebgl, AdBlock.fpAudio, AdBlock.fpFonts).count { it }
@@ -208,7 +206,7 @@ fun PrivacyEnhanceScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled:
                 }
 
                 // ② 总开关 + 展开的四项
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "保护项目")
+                GroupTitle("保护项目")
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
@@ -254,7 +252,7 @@ fun PrivacyEnhanceScreen(settings: AppSettings, onBack: () -> Unit, blurEnabled:
                 }
 
                 // ③ 高级：兜底策略与豁免
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "高级")
+                GroupTitle("高级")
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),

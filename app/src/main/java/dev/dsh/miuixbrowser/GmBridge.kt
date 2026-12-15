@@ -282,7 +282,7 @@ class GmBridge(
     fun toast(message: String) {
         mainHandler.post {
             runCatching {
-                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
         }
     }

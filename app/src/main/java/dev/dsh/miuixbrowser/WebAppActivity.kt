@@ -36,7 +36,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ProgressBar
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.graphics.ColorUtils
@@ -135,11 +134,7 @@ class WebAppActivity : ComponentActivity() {
 
         val systemDark =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        dark = when (settings.themeMode) {
-            1 -> false
-            2 -> true
-            else -> systemDark
-        }
+        dark = systemDark
         defaultBg = if (dark) 0xFF1A1A1A.toInt() else Color.WHITE
 
         // 全屏沉浸：页面画到状态栏 / 手势条下面，由根布局按系统栏留出边距

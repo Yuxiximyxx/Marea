@@ -604,7 +604,7 @@ object Downloader {
     private fun toast(context: Context, message: String) {
         val app = context.applicationContext
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
         }
     }
 

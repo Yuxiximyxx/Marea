@@ -1,7 +1,6 @@
 package dev.dsh.miuixbrowser
 
 import android.webkit.WebSettings
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,7 +50,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -224,7 +222,7 @@ fun AboutScreen(
                     }
                 }
 
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "版本")
+                GroupTitle("版本")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -242,10 +240,10 @@ fun AboutScreen(
                     AboutRow("WebView 内核版本", kernel)
                 }
 
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "依赖版本")
+                GroupTitle("依赖版本")
                 DependencyVersionsCard(dependencyGroups)
 
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "本机 UA")
+                GroupTitle("本机 UA")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -259,7 +257,7 @@ fun AboutScreen(
                     )
                 }
 
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "项目")
+                GroupTitle("项目")
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()

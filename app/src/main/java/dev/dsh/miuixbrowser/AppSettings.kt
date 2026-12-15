@@ -69,23 +69,29 @@ class AppSettings(context: Context) {
     var wallpaperVersion by mutableStateOf(0)
         private set
 
-    /** 模糊效果模式：0 = miuix-glass，1 = liquid glass（Kyant0/AndroidLiquidGlass），2 = 关闭模糊。旧版布尔开关会迁移过来。 */
-    var blurMode by mutableStateOf(
-        if (prefs.contains(KEY_BLUR_MODE)) {
-            prefs.getInt(KEY_BLUR_MODE, BLUR_MIUIX).coerceIn(BLUR_MIUIX, BLUR_OFF)
-        } else if (prefs.getBoolean(KEY_BLUR, true)) {
-            BLUR_MIUIX
+    /** 玻璃质感开关（规范 §4.1 界面组）：开 = 液态玻璃一套，关 = 全实色。旧三档落盘迁移：纯色→关，其余→开。 */
+    var glassEnabled by mutableStateOf(
+        if (prefs.contains(KEY_GLASS)) {
+            prefs.getBoolean(KEY_GLASS, true)
+        } else if (prefs.contains(KEY_BLUR_MODE)) {
+            prefs.getInt(KEY_BLUR_MODE, BLUR_LIQUID) != BLUR_OFF
         } else {
-            BLUR_OFF
+            prefs.getBoolean(KEY_BLUR, true)
         },
     )
         private set
 
-    /** 是否有任何模糊（miuix-glass 或 liquid glass） */
-    val blurEnabled: Boolean get() = blurMode != BLUR_OFF
+    fun updateGlassEnabled(enabled: Boolean) {
+        glassEnabled = enabled
+        prefs.edit().putBoolean(KEY_GLASS, enabled).apply()
+    }
 
-    /** 是否使用 liquid glass 效果 */
-    val liquidGlass: Boolean get() = blurMode == BLUR_LIQUID
+    /** 材质模式（内部）：玻璃开恒液态、关恒实色，不再有三档。 */
+    val blurMode: Int get() = if (glassEnabled) BLUR_LIQUID else BLUR_OFF
+
+    val blurEnabled: Boolean get() = glassEnabled
+
+    val liquidGlass: Boolean get() = glassEnabled
 
     /** 首页内容显示：收藏 / 隐私报告默认显示，最近浏览 / 下载项默认隐藏。 */
     /** 个人收藏在首页显示的行数：0=不显示，1..5=显示对应行数（每行 3 个）。默认 4 行（等同旧版上限 12 个）。 */
@@ -312,10 +318,6 @@ class AppSettings(context: Context) {
         if (customSearch.isNotBlank()) updateSearch(SEARCH_ENGINES.size)
     }
 
-    /** 0=跟随系统 1=日间 2=夜间 */
-    var themeMode by mutableStateOf(prefs.getInt(KEY_THEME, 0))
-        private set
-
     /** 主页壁纸（content:// 或空） */
     var wallpaper by mutableStateOf(prefs.getString(KEY_WALL, "").orEmpty())
         private set
@@ -333,22 +335,12 @@ class AppSettings(context: Context) {
     var userAgent by mutableStateOf(prefs.getString(KEY_UA, "").orEmpty())
         private set
 
-    fun updateThemeMode(mode: Int) {
-        themeMode = mode.coerceIn(0, 2)
-        prefs.edit().putInt(KEY_THEME, themeMode).apply()
-    }
-
     fun updateWallpaper(uri: String) {
         wallpaper = uri
         // 换壁纸后旧的模糊缓存作废（同一个 uri 内容也可能变）
         WallpaperBlurCache.clear(appContext)
         wallpaperVersion++
         prefs.edit().putString(KEY_WALL, uri).apply()
-    }
-
-    fun updateBlurMode(mode: Int) {
-        blurMode = mode.coerceIn(BLUR_MIUIX, BLUR_OFF)
-        prefs.edit().putInt(KEY_BLUR_MODE, blurMode).apply()
     }
 
     /** 网页 window.open / target=_blank 打开的同站链接是否新开标签页（默认关：在当前标签打开） */
@@ -590,6 +582,7 @@ class AppSettings(context: Context) {
     private companion object {
         const val KEY_BLUR = "blur"
         const val KEY_BLUR_MODE = "blur_mode"
+        const val KEY_GLASS = "glass_enabled"
         const val KEY_HOME_FAV = "home_show_favorites"
         const val KEY_HOME_FAV_ROWS = "home_fav_rows"
         const val KEY_HOME_LOGO = "home_show_logo"

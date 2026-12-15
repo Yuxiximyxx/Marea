@@ -51,7 +51,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -109,7 +108,7 @@ fun ExtensionsScreen(store: ExtensionStore, settings: AppSettings, onBack: () ->
     var showMore by remember { mutableStateOf(false) }
     var moreAnchor by remember { mutableStateOf(Rect.Zero) }
 
-    fun toast(msg: String) = android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
     /** 导入 URL：脚本 → 安装；去广告规则 → 交给「去广告」。 */
     fun importUrl(url: String) {
@@ -228,7 +227,7 @@ fun ExtensionsScreen(store: ExtensionStore, settings: AppSettings, onBack: () ->
                         }
                     }
 
-                    item { SmallTitle(insideMargin = SettingsTitleMargin, text = "启用范围") }
+                    item { GroupTitle("启用范围") }
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -249,7 +248,7 @@ fun ExtensionsScreen(store: ExtensionStore, settings: AppSettings, onBack: () ->
                         }
                     }
 
-                    item { SmallTitle(insideMargin = SettingsTitleMargin, text = "已安装脚本") }
+                    item { GroupTitle("已安装脚本") }
                     if (scripts.isEmpty()) {
                         item {
                             Text(
@@ -294,7 +293,7 @@ fun ExtensionsScreen(store: ExtensionStore, settings: AppSettings, onBack: () ->
                     }
 
                     if (missingBuiltins.isNotEmpty()) {
-                        item { SmallTitle(insideMargin = SettingsTitleMargin, text = "推荐脚本") }
+                        item { GroupTitle("推荐脚本") }
                         items(missingBuiltins.size) { index ->
                             val builtin = missingBuiltins[index]
                             BuiltinScriptCard(builtin, installing = builtin.userScriptUrl in installingUrls) {

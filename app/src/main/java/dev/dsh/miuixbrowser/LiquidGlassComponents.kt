@@ -292,22 +292,9 @@ object LiquidGlassMaterial : AppMaterial {
         startAction: @Composable (() -> Unit)?, insideMargin: PaddingValues, visuals: GlassPopupVisuals,
         marqueeItems: Boolean,
     ) {
-        val liquid = activeLiquidBackdrop(backdrop)
-        GlassDropdownPreference(
-            onSelectedIndexChange = onSelectedIndexChange,
-            items = items,
-            selectedIndex = selectedIndex,
-            title = title,
-            backdrop = backdrop,
-            modifier = modifier,
-            enabled = enabled,
-            showValue = showValue,
-            summary = summary,
-            startAction = startAction,
-            insideMargin = insideMargin,
-            visuals = visuals,
-            marqueeItems = marqueeItems,
-            surface = liquid?.let { liquidPopupSurface(it) },
+        VerticalChoiceRow(
+            onSelectedIndexChange, items, selectedIndex, title, backdrop, modifier,
+            enabled, showValue, summary, startAction, insideMargin,
         )
     }
 

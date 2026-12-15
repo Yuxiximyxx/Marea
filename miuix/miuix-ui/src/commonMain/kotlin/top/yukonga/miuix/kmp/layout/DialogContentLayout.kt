@@ -143,7 +143,7 @@ internal fun DialogContentLayout(
         if (show) {
             internalVisible.value = true
             if (enableWindowDim) {
-                launch { dimProgress.animateTo(1f, tween(300, easing = DecelerateEasing(1.5f))) }
+                launch { dimProgress.snapTo(1f) } // 规范：压暗幕无动画直接出现
             }
             animationProgress.animateTo(
                 targetValue = 1f,
@@ -159,7 +159,7 @@ internal fun DialogContentLayout(
                 keyboardController?.hide()
             }
             if (enableWindowDim) {
-                launch { dimProgress.animateTo(0f, tween(250, easing = DecelerateEasing(1.5f))) }
+                launch { dimProgress.snapTo(0f) } // 规范：压暗幕无动画直接消失
             }
             animationProgress.animateTo(
                 targetValue = 0f,
@@ -383,7 +383,7 @@ internal fun DialogContent(
         }
         .then(modifier)
         .widthIn(max = maxWidth)
-        .heightIn(max = if (isLargeScreen) windowHeight * (2f / 3f) else Dp.Unspecified)
+        .heightIn(max = windowHeight * 0.75f) // 规范：弹窗封顶屏高 75%
         .onGloballyPositioned { coordinates ->
             dialogHeightPx.intValue = coordinates.size.height
         }

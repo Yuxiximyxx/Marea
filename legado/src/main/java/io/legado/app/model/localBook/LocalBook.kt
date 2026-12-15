@@ -280,7 +280,9 @@ object LocalBook {
             upBookInfo(book)
             book.upKind()
             appDb.bookDao.insert(book)
-        } else {
+        } else if (updateTime > book.latestChapterTime) {
+            // 文件确有更新才重解析；此前无条件走这里，每次打开都删目录 +
+            // 清时间戳，逼整本重新匹配目录规则（大书卡顿根因）。
             deleteBook(book, false)
             upBookInfo(book)
             book.upKind()
@@ -290,6 +292,7 @@ object LocalBook {
             appDb.bookChapterDao.delByBook(bookUrl)
             appDb.bookDao.update(book)
         }
+        // 文件未变：直接回已有记录，目录走 DB 缓存，不重匹配
         return book
     }
 

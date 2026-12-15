@@ -182,7 +182,7 @@ internal fun BottomSheetContentLayout(
     val scrimColor = remember(dimColor, enableWindowDim, dimAlpha, animationProgress) {
         derivedStateOf {
             if (enableWindowDim) {
-                dimColor.copy(alpha = (dimColor.alpha * dimAlpha.floatValue * animationProgress.value).coerceIn(0f, 1f))
+                dimColor.copy(alpha = (dimColor.alpha * dimAlpha.floatValue).coerceIn(0f, 1f)) // 规范：压暗无进场动画，拖拽时仍跟手
             } else {
                 Color.Transparent
             }
@@ -648,7 +648,7 @@ private fun BottomSheetColumn(
                 .widthIn(max = sheetMaxWidth)
                 .fillMaxWidth()
                 .wrapContentHeight()
-                .heightIn(max = windowHeight - topInset)
+                .heightIn(max = minOf(windowHeight - topInset, windowHeight * 0.75f)) // 规范：底单封顶屏高 75%
                 .onGloballyPositioned { coordinates ->
                     // Only capture the natural sheet height while the IME is closed; otherwise the
                     // bottom inset added by imePadding would inflate sheetHeightPx, shifting the

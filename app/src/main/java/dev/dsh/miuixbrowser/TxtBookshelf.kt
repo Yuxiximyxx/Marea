@@ -412,6 +412,30 @@ fun BookshelfScreen(space: Int, onBack: () -> Unit, onOpenReaderSettings: () -> 
                         ShelfSortChip("书名", sortMode == "name") { applySort("name") }
                         Spacer(Modifier.width(8.dp))
                         ShelfSortChip("添加时间", sortMode == "added") { applySort("added") }
+                        Spacer(Modifier.weight(1f))
+                        // 随机打开：当前列表（搜索过滤后）里真随机抽一本，每次点击重新抽
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MiuixTheme.colorScheme.surfaceVariant)
+                                .clickable {
+                                    val entry = shown.randomOrNull(kotlin.random.Random.Default)
+                                    if (entry == null) {
+                                        Toast.makeText(context, "当前列表没有书", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        runCatching {
+                                            context.startActivity(
+                                                LegadoReaderHostActivity.intent(
+                                                    context, Uri.parse(entry.uri), entry.name, space,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(text = "🎲 随机", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurface)
+                        }
                     }
                 }
                 when {

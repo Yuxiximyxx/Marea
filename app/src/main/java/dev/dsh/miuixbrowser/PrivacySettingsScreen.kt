@@ -1,6 +1,5 @@
 package dev.dsh.miuixbrowser
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,7 +35,6 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
@@ -164,7 +162,7 @@ fun PrivacySettingsScreen(
                     ),
                 ) {
                     item {
-                        SmallTitle(insideMargin = SettingsTitleMargin, text = "状态")
+                        GroupTitle("状态")
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -220,7 +218,7 @@ fun PrivacySettingsScreen(
                         }
                     }
                     item {
-                        SmallTitle(insideMargin = SettingsTitleMargin, text = "口令")
+                        GroupTitle("口令")
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -301,7 +299,7 @@ fun PrivacySettingsScreen(
                         }
                     }
                     item {
-                        SmallTitle(insideMargin = SettingsTitleMargin, text = "隔离范围")
+                        GroupTitle("隔离范围")
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()

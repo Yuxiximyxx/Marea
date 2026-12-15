@@ -3,7 +3,6 @@ package dev.dsh.miuixbrowser
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher

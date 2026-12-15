@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -60,7 +59,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -212,7 +210,7 @@ fun LibraryScreen(
                                 onValueChange = { query = it },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
                                 label = if (pagerState.currentPage == TAB_BOOKMARKS) "搜索书签" else "搜索历史",
                                 singleLine = true,
                             )
@@ -224,7 +222,7 @@ fun LibraryScreen(
                                 scope.launch { pagerState.animateScrollToPage(index) }
                             },
                             backdrop = if (glass) backdrop else null,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                         )
                     }
                 },
@@ -267,6 +265,15 @@ fun LibraryScreen(
                         )
                     }
                 }
+            }
+
+            val activeList = if (pagerState.currentPage == TAB_BOOKMARKS) bookmarkListState else historyListState
+            if (!DialogPresence.active && activeList.firstVisibleItemIndex > 8) {
+                BackToTopButton(
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                        .padding(end = 26.dp, bottom = 164.dp),
+                ) { scope.launch { activeList.animateScrollToItem(0) } }
             }
 
             // 书签栏右下角 FAB：GlassPopup 放在全屏 Box 根坐标系，锚点用 boundsInRoot
@@ -624,7 +631,7 @@ private fun BookmarksPage(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 16.dp)
                         .padding(bottom = 8.dp),
                     insideMargin = PaddingValues(14.dp),
                 ) {
@@ -781,13 +788,13 @@ private fun HistoryPage(
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
     ) {
-        item { SmallTitle(text = "最近访问") }
+        item { GroupTitle("最近访问") }
         items(entries.size, key = { i -> entries[i].url }) { index ->
             val entry = entries[index]
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = 16.dp)
                     .padding(bottom = 8.dp),
                 insideMargin = PaddingValues(14.dp),
             ) {

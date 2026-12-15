@@ -43,7 +43,6 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -148,7 +147,7 @@ fun DispatchScreen(
                                 )
                             }
                         }
-                        item { SmallTitle(insideMargin = SettingsTitleMargin, text = "规则（自上而下优先，首中即停）") }
+                        item { GroupTitle("规则（自上而下优先，首中即停）") }
                         if (LinkDispatch.rules.isEmpty()) {
                             item {
                                 Text(
@@ -611,7 +610,7 @@ private fun RuleEditorDialog(
                         if (canSave) {
                             onSave(draft)
                         } else {
-                            android.widget.Toast.makeText(context, "请先填写有效的匹配模式并至少选一个作用域", android.widget.Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "请先填写有效的匹配模式并至少选一个作用域", Toast.LENGTH_SHORT).show()
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -701,7 +700,7 @@ private fun OrganizeSheet(
                 onClick = {
                     LinkDispatch.organize(groupByApp, enabledFirst, byName)
                     uninstalled = LinkDispatch.uninstalledRules(context)
-                    android.widget.Toast.makeText(context, "已按所选维度重新排序", android.widget.Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "已按所选维度重新排序", Toast.LENGTH_SHORT).show()
                 },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = anySort,
@@ -749,7 +748,7 @@ private fun OrganizeSheet(
                             onClick = {
                                 LinkDispatch.disableByIds(uninstalled.map { it.id }.toSet())
                                 uninstalled = LinkDispatch.uninstalledRules(context)
-                                android.widget.Toast.makeText(context, "已停用目标应用未安装的规则", android.widget.Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "已停用目标应用未安装的规则", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -757,7 +756,7 @@ private fun OrganizeSheet(
                             onClick = {
                                 LinkDispatch.moveToEndByIds(uninstalled.map { it.id }.toSet())
                                 uninstalled = LinkDispatch.uninstalledRules(context)
-                                android.widget.Toast.makeText(context, "已把这批规则移到末尾", android.widget.Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "已把这批规则移到末尾", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.weight(1f),
                         ) {

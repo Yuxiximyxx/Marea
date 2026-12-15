@@ -1,6 +1,19 @@
 package dev.dsh.miuixbrowser
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -297,20 +310,9 @@ open class MiuixGlassMaterialBase(private val sampling: Boolean) : AppMaterial {
         startAction: @Composable (() -> Unit)?, insideMargin: PaddingValues, visuals: GlassPopupVisuals,
         marqueeItems: Boolean,
     ) {
-        GlassDropdownPreference(
-            onSelectedIndexChange = onSelectedIndexChange,
-            items = items,
-            selectedIndex = selectedIndex,
-            title = title,
-            backdrop = bd(backdrop),
-            modifier = modifier,
-            enabled = enabled,
-            showValue = showValue,
-            summary = summary,
-            startAction = startAction,
-            insideMargin = insideMargin,
-            visuals = visuals,
-            marqueeItems = marqueeItems,
+        VerticalChoiceRow(
+            onSelectedIndexChange, items, selectedIndex, title, bd(backdrop), modifier,
+            enabled, showValue, summary, startAction, insideMargin,
         )
     }
 
@@ -453,6 +455,87 @@ object MiuixGlassMaterial : MiuixGlassMaterialBase(true)
 /** 关闭模糊：与 miuix-glass 同一套组件，但不采样背景，面板与按钮都是实色回退底。 */
 object FlatMaterial : MiuixGlassMaterialBase(false)
 
+
+/** 设置单选（规范 §4.3）：行点开弹窗，选项竖排勾选行（56dp、整行可点、行尾主色对勾）。 */
+@Composable
+internal fun VerticalChoiceRow(
+    onSelectedIndexChange: (Int) -> Unit,
+    items: List<String>,
+    selectedIndex: Int,
+    title: String,
+    backdrop: Backdrop?,
+    modifier: Modifier,
+    enabled: Boolean,
+    showValue: Boolean,
+    summary: String?,
+    startAction: @Composable (() -> Unit)?,
+    insideMargin: PaddingValues,
+) {
+    var show by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.4f)
+            .clickable(enabled = enabled) { show = true }
+            .padding(insideMargin),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        startAction?.invoke()
+        Column(Modifier.weight(1f)) {
+            Text(text = title, fontSize = 16.sp, color = MiuixTheme.colorScheme.onSurface)
+            if (summary != null) {
+                Text(
+                    text = summary, fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+        if (showValue) {
+            Text(
+                text = items.getOrNull(selectedIndex).orEmpty(),
+                fontSize = 14.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(text = "›", fontSize = 18.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
+    }
+    AppGlassDialog(
+        show = show,
+        title = title,
+        backdrop = backdrop,
+        onDismissRequest = { show = false },
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            items.forEachIndexed { index, item ->
+                val selected = index == selectedIndex
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .clickable {
+                            onSelectedIndexChange(index)
+                            show = false
+                        }
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = item,
+                        fontSize = 16.sp,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) {
+                        Text(text = "✓", fontSize = 18.sp, color = MiuixTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /* ------------------------------ 门面：业务代码只调用这些 ------------------------------ */
 
 /** 对话框 */
@@ -467,6 +550,7 @@ fun AppGlassDialog(
     onDismissFinished: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    DialogPresence.Track(show)
     val material = currentMaterial()
     material.DialogHost(
         onDismissRequest, show, backdrop, modifier, title, summary, onDismissFinished,
@@ -488,6 +572,7 @@ fun AppBottomSheet(
     onDismissFinished: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    DialogPresence.Track(show)
     val material = currentMaterial()
     material.SheetHost(
         onDismissRequest, show, backdrop, modifier, enableWindowDim, title, startAction, endAction, onDismissFinished,

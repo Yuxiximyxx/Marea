@@ -2,7 +2,6 @@ package dev.dsh.miuixbrowser
 
 import android.content.Intent
 import android.webkit.WebView
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.core.content.FileProvider
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,7 +62,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -127,6 +127,12 @@ fun SettingsScreen(
     val glass = rememberGlassActive(blurEnabled)
     val popupVisuals = GlassPopupDefaults.visuals()
     val scrollBehavior = MiuixScrollBehavior()
+    val settingsScroll = rememberScrollState()
+    val groupOffsets = androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateListOf<Float>().apply { repeat(6) { add(0f) } }
+    }
+    val groupLabels = listOf("界面", "布局", "浏览", "隐私", "功能", "关于")
+    val selectedGroup = groupOffsets.indices.lastOrNull { settingsScroll.value >= groupOffsets[it] - 80 } ?: 0
     val topScrolled = rememberTopBarScrolled(scrollBehavior)
 
     CompositionLocalProvider(LocalLiquidBackdrop provides if (glass) liquidBackdrop else null) {
@@ -159,24 +165,23 @@ fun SettingsScreen(
                     .kyantLayerBackdrop(liquidBackdrop)
                     .nestedScroll(scrollBehavior.nestedScrollConnection)
                     .background(MiuixTheme.colorScheme.surface)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(settingsScroll)
                     .padding(top = topInset)
                     // 沉浸：内容可滚到手势小白条下方，仅在末尾留出小白条高度
-                    .padding(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                    .padding(bottom = 112.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
             ) {
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "外观")
+                Box(Modifier.onGloballyPositioned { groupOffsets[0] = it.positionInParent().y }) { GroupTitle("界面") }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
                     insideMargin = PaddingValues(0.dp),
                 ) {
-                    AppDropdownPreference(
-                        backdrop = if (glass) backdrop else null,
-                        title = "显示模式",
-                        items = listOf("跟随系统", "日间", "夜间"),
-                        selectedIndex = settings.themeMode.coerceIn(0, 2),
-                        onSelectedIndexChange = { settings.updateThemeMode(it) },
+                    AppSwitchPreference(
+                        title = "玻璃质感",
+                        summary = if (settings.glassEnabled) "已开启" else "已关闭",
+                        checked = settings.glassEnabled,
+                        onCheckedChange = { settings.updateGlassEnabled(it) },
                     )
                     SettingsRow(
                         title = "主页壁纸",
@@ -192,17 +197,9 @@ fun SettingsScreen(
                             }
                         },
                     )
-                    AppDropdownPreference(
-                        backdrop = if (glass) backdrop else null,
-                        title = "高级材质",
-                        summary = "柔光玻璃 / 液态玻璃 / 纯色",
-                        items = listOf("柔光玻璃", "液态玻璃", "纯色"),
-                        selectedIndex = settings.blurMode.coerceIn(0, 2),
-                        onSelectedIndexChange = { settings.updateBlurMode(it) },
-                    )
                 }
 
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "布局")
+                Box(Modifier.onGloballyPositioned { groupOffsets[1] = it.positionInParent().y }) { GroupTitle("布局", help = "同站链接：网页内同站的新窗口链接（target=_blank）打开方式，关闭则在当前标签页打开。") }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -230,13 +227,13 @@ fun SettingsScreen(
                     )
                     AppSwitchPreference(
                         title = "同站链接新标签页打开",
-                        summary = "网页内同站的新窗口链接（target=_blank）在新标签页打开；关闭则在当前标签页打开",
+                        summary = if (settings.sameSiteNewTab) "新标签页打开" else "当前标签页打开",
                         checked = settings.sameSiteNewTab,
                         onCheckedChange = { settings.updateSameSiteNewTab(it) },
                     )
                 }
 
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "浏览")
+                Box(Modifier.onGloballyPositioned { groupOffsets[2] = it.positionInParent().y }) { GroupTitle("浏览") }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -272,7 +269,7 @@ fun SettingsScreen(
                     )
                 }
 
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "隐私与安全")
+                Box(Modifier.onGloballyPositioned { groupOffsets[3] = it.positionInParent().y }) { GroupTitle("隐私与安全") }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -282,18 +279,17 @@ fun SettingsScreen(
                     SettingsRow(
                         title = "Cookie 管理",
                         summary = COOKIE_MODE_NAMES[settings.cookieMode.coerceIn(0, 3)] +
-                            (if (settings.cookieClearOnLaunch > 0) " · 启动时清理" else "") +
-                            " · 接受策略 · 自动清理 · 清除数据",
+                            (if (settings.cookieClearOnLaunch > 0) " · 启动时清理" else ""),
                         onClick = onOpenCookies,
                     )
                     SettingsRow(
                         title = "网站权限管理",
-                        summary = "摄像头 · 麦克风 · 定位 · 网站通知 · 剪贴板 · 媒体发声 · 网页重定向",
+                        summary = "摄像头 / 麦克风 / 定位等",
                         onClick = { showPermSheet = true },
                     )
                     SettingsRow(
                         title = "隐私模式",
-                        summary = "独立的书签 · 历史 · 下载空间，地址栏输入口令进入",
+                        summary = "独立空间，口令进入",
                         onClick = onOpenPrivacy,
                     )
                     SettingsRow(
@@ -303,7 +299,7 @@ fun SettingsScreen(
                     )
                 }
 
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "高级")
+                Box(Modifier.onGloballyPositioned { groupOffsets[4] = it.positionInParent().y }) { GroupTitle("功能", help = "网页增强为总开关：同步启用 / 停用全部油猴脚本和去广告；关闭后也不再检测长按标记广告。清理缓存与系统「清除缓存」同范围，保留未完成的下载。") }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -312,7 +308,7 @@ fun SettingsScreen(
                 ) {
                     AppSwitchPreference(
                         title = "网页增强",
-                        summary = "总开关：同步启用 / 停用全部油猴脚本和去广告；关闭后也不再检测长按标记广告",
+                        summary = if (settings.pageEnhancements) "已开启" else "已关闭",
                         checked = settings.pageEnhancements,
                         onCheckedChange = {
                             settings.updatePageEnhancements(it)
@@ -356,7 +352,7 @@ fun SettingsScreen(
                     )
                     SettingsRow(
                         title = "清理缓存",
-                        summary = "每次冷启动自动清理 · 同系统「清除缓存」范围，保留未完成的下载 · 当前可清理 " +
+                        summary = "可清理 " +
                             android.text.format.Formatter.formatFileSize(context, reclaimable),
                         onClick = {
                             scope.launch {
@@ -376,23 +372,9 @@ fun SettingsScreen(
                             }
                         },
                     )
-                }
-
-                SmallTitle(insideMargin = SettingsTitleMargin, text = "关于")
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    insideMargin = PaddingValues(0.dp),
-                ) {
-                    SettingsRow(
-                        title = "关于 Marea",
-                        summary = "版本 " + BuildConfig.VERSION_NAME,
-                        onClick = onOpenAbout,
-                    )
                     SettingsRow(
                         title = "导出诊断日志",
-                        summary = "Diag 运行日志 + 最近一次崩溃堆栈，打包成文本文件分享出去",
+                        summary = "打包分享诊断文件",
                         onClick = {
                             scope.launch {
                                 val file = withContext(Dispatchers.IO) {
@@ -430,6 +412,32 @@ fun SettingsScreen(
                             }
                         },
                     )
+                }
+
+                Box(Modifier.onGloballyPositioned { groupOffsets[5] = it.positionInParent().y }) { GroupTitle("关于") }
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    insideMargin = PaddingValues(0.dp),
+                ) {
+                    SettingsRow(
+                        title = "关于 Marea",
+                        summary = "版本 " + BuildConfig.VERSION_NAME,
+                        onClick = onOpenAbout,
+                    )
+                }
+            }
+
+            if (!DialogPresence.active) {
+                CapsuleRow(
+                    labels = groupLabels,
+                    selectedIndex = selectedGroup,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                ) { index ->
+                    scope.launch { settingsScroll.animateScrollTo(groupOffsets[index].toInt()) }
                 }
             }
 

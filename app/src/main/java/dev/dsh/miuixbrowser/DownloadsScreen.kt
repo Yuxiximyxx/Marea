@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -54,7 +56,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.BlurDefaults
@@ -198,6 +199,7 @@ fun DownloadsScreen(
     var pendingDelete by remember { mutableStateOf<DownloadTask?>(null) }
     val deleteTask = pendingDelete
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val scrollBehavior = MiuixScrollBehavior()
     val topScrolled = rememberTopBarScrolled(scrollBehavior)
 
@@ -233,7 +235,7 @@ fun DownloadsScreen(
                     contentPadding = PaddingValues(top = topInset, bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                 ) {
                     item {
-                        SmallTitle(insideMargin = SettingsTitleMargin, text = "下载配置")
+                        GroupTitle("下载配置")
                     }
                     item {
                         val threadOptions = DOWNLOAD_THREAD_OPTIONS
@@ -248,14 +250,14 @@ fun DownloadsScreen(
                         ) {
                             AppSwitchPreference(
                                 title = "多线程下载",
-                                summary = "文件超过阈值时分段并行下载；关闭后一律单线程",
+                                summary = if (multiThread) "已开启" else "已关闭",
                                 checked = multiThread,
                                 onCheckedChange = onMultiThreadChange,
                             )
                             AppDropdownPreference(
                                 backdrop = if (glass) backdrop else null,
                                 title = "同时下载数",
-                                summary = "超过上限的新任务排队等待，空出位置自动递补",
+                                summary = "排队等待递补",
                                 items = concurrentOptions.map { it.toString() },
                                 selectedIndex = concurrentOptions.indexOf(maxConcurrent).coerceAtLeast(0),
                                 onSelectedIndexChange = { onMaxConcurrentChange(concurrentOptions[it]) },
@@ -291,7 +293,7 @@ fun DownloadsScreen(
                         }
                     } else {
                         item {
-                            SmallTitle(insideMargin = SettingsTitleMargin, text = "文件下载")
+                            GroupTitle("文件下载")
                         }
                     }
                     items(tasks.size) { index ->
@@ -398,6 +400,14 @@ fun DownloadsScreen(
                     }
                 }
             }
+        }
+
+        if (!DialogPresence.active && listState.firstVisibleItemIndex > 8) {
+            BackToTopButton(
+                glass = glass,
+                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                    .padding(end = 20.dp, bottom = 96.dp),
+            ) { scope.launch { listState.animateScrollToItem(0) } }
         }
 
         AppGlassDialog(

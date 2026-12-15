@@ -1,6 +1,5 @@
 package dev.dsh.miuixbrowser
 
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -42,7 +41,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -127,7 +125,7 @@ fun CookieScreen(settings: AppSettings, currentUrl: String, onBack: () -> Unit, 
                         .padding(top = innerPadding.calculateTopPadding())
                         .padding(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                 ) {
-                    SmallTitle(insideMargin = SettingsTitleMargin, text = "接受策略")
+                    GroupTitle("接受策略")
                     CookieCard {
                         AppDropdownPreference(
                             backdrop = bd,
@@ -139,7 +137,7 @@ fun CookieScreen(settings: AppSettings, currentUrl: String, onBack: () -> Unit, 
                         )
                     }
 
-                    SmallTitle(insideMargin = SettingsTitleMargin, text = "自动清理")
+                    GroupTitle("自动清理")
                     CookieCard {
                         AppDropdownPreference(
                             backdrop = bd,
@@ -151,7 +149,7 @@ fun CookieScreen(settings: AppSettings, currentUrl: String, onBack: () -> Unit, 
                         )
                     }
 
-                    SmallTitle(insideMargin = SettingsTitleMargin, text = "清除数据")
+                    GroupTitle("清除数据")
                     CookieCard {
                         if (site != null) {
                             ArrowPreference(

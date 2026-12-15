@@ -930,7 +930,7 @@ class BrowserTab(private val appContext: Context) {
                 // 诊断：确认 WebView 是否真的把 showSaveFilePicker 交给了 onShowFileChooser（mode=3 为保存）
                 Diag.log("onShowFileChooser mode=${fileChooserParams.mode} hint=${fileChooserParams.filenameHint} accept=${fileChooserParams.acceptTypes?.joinToString()}")
                 if (fileChooserParams.mode == FileChooserParams.MODE_SAVE) {
-                    runCatching { android.widget.Toast.makeText(appContext, "收到保存请求: ${fileChooserParams.filenameHint}", android.widget.Toast.LENGTH_SHORT).show() }
+                    runCatching { Toast.makeText(appContext, "收到保存请求: ${fileChooserParams.filenameHint}", Toast.LENGTH_SHORT).show() }
                 }
                 // WebView 可能在上一次未回调时再次请求，先取消上一次
                 cancelFileChooser()
@@ -1512,7 +1512,7 @@ class BrowserTab(private val appContext: Context) {
                 askRedirect(Uri.parse(link).host ?: link, "把这个下载发送到「${rule.name}」") { allow ->
                     if (allow) {
                         if (!LinkDispatch.dispatch(appContext, rule, finalUrl)) {
-                            android.widget.Toast.makeText(appContext, "目标应用不可用，已改用内置下载", android.widget.Toast.LENGTH_SHORT).show()
+                            Toast.makeText(appContext, "目标应用不可用，已改用内置下载", Toast.LENGTH_SHORT).show()
                             fallback()
                         }
                     } else {
@@ -1521,7 +1521,7 @@ class BrowserTab(private val appContext: Context) {
                 }
             }
         } else if (!LinkDispatch.dispatch(appContext, rule, finalUrl)) {
-            android.widget.Toast.makeText(appContext, "目标应用不可用，已改用内置下载", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(appContext, "目标应用不可用，已改用内置下载", Toast.LENGTH_SHORT).show()
             fallback()
         }
     }
@@ -1821,8 +1821,8 @@ class BrowserTab(private val appContext: Context) {
         record[1] = now
         askRedirect(origin.origin, "关闭对它的指纹保护") { allow ->
             if (allow && AdBlock.exemptFingerprintSite(origin.host)) {
-                android.widget.Toast.makeText(
-                    appContext, "已豁免 ${origin.host}，刷新后生效", android.widget.Toast.LENGTH_SHORT,
+                Toast.makeText(
+                    appContext, "已豁免 ${origin.host}，刷新后生效", Toast.LENGTH_SHORT,
                 ).show()
             }
         }
@@ -1871,7 +1871,7 @@ class BrowserTab(private val appContext: Context) {
             if (isIntentScheme) Intent.parseUri(raw, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, uri)
         }.getOrNull()
         if (intent == null) {
-            android.widget.Toast.makeText(appContext, "无法打开该链接", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(appContext, "无法打开该链接", Toast.LENGTH_SHORT).show()
             return
         }
         // 网页给出的 intent 不得指定组件 / selector，只允许按 BROWSABLE 解析，防止直指本应用或非导出组件
@@ -1885,7 +1885,7 @@ class BrowserTab(private val appContext: Context) {
         if (!fallback.isNullOrBlank() && (fallback.startsWith("http://") || fallback.startsWith("https://"))) {
             webView.post { loadUrl(fallback) }
         } else {
-            android.widget.Toast.makeText(appContext, "未找到可打开的应用", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(appContext, "未找到可打开的应用", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1974,7 +1974,7 @@ class BrowserTab(private val appContext: Context) {
         if (now - lastRedirectToast < 2000) return
         lastRedirectToast = now
         val msg = if (external) "已拦截网页打开其他应用" else "已拦截网页重定向" + if (host.isNotEmpty()) "：$host" else ""
-        android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_SHORT).show()
+        Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
     }
 
     /** 网页权限「询问」：由界面弹窗，decide(true/false) 只能调用一次 */
@@ -2392,10 +2392,10 @@ class BrowserState(private val context: Context) {
             if (cur != null && cur.isBlank && cur.incognito == incognito && cur.privacySpace == PrivacyMode.active) return null
         }
         if (tabs.size >= MAX_TABS) {
-            android.widget.Toast.makeText(
+            Toast.makeText(
                 context,
                 "最多同时打开 $MAX_TABS 个标签页",
-                android.widget.Toast.LENGTH_SHORT,
+                Toast.LENGTH_SHORT,
             ).show()
             return null
         }

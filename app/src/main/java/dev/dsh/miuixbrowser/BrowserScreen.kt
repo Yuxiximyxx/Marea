@@ -422,12 +422,12 @@ fun BrowserScreen(
     LaunchedEffect(PrivacyMode.active) {
         if (PrivacyMode.active) {
             state.enterPrivacySpace()
-            android.widget.Toast.makeText(context, "已进入隐私模式", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "已进入隐私模式", Toast.LENGTH_SHORT).show()
         } else {
             val wasInPrivacy = state.activeTab.privacySpace
             state.exitPrivacySpace()
             if (wasInPrivacy) {
-                android.widget.Toast.makeText(context, "已退出隐私模式", android.widget.Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已退出隐私模式", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -743,7 +743,7 @@ fun BrowserScreen(
             runCatching { resolver.delete(uri, null, null) }
             choice.callback.onReceiveValue(null)
             fileChooserChoice = null
-            android.widget.Toast.makeText(context, "未找到相机应用", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "未找到相机应用", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -890,7 +890,7 @@ fun BrowserScreen(
             )
         }
         tab.onBlobStart = {
-            android.widget.Toast.makeText(context, "正在读取文件…", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "正在读取文件…", Toast.LENGTH_SHORT).show()
         }
         tab.onBlobReady = { dataUri, fileName, mime, tempPath ->
             // 上一个还没确认的 blob 被新的顶替：先删它的缓存文件，避免泄漏
@@ -905,7 +905,7 @@ fun BrowserScreen(
             )
         }
         tab.onBlobError = { message ->
-            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
         tab.onShowFileChooser = { params, callback ->
             fileChooserChoice = FileChooserChoice(params, callback)
@@ -999,7 +999,7 @@ fun BrowserScreen(
     // 全屏模式（仅浏览页）的实际隐藏态：开关开且未被召回时底栏强制隐藏，
     // 与普通自动隐藏（barHidden）叠加；顶栏留白 / 底栏动画 / 可见性都看这一个值
     val fullscreenActive = settings.fullscreenMode && tab.url.isNotEmpty()
-    val effectiveBarHidden = barHidden || (fullscreenActive && !fsPeek)
+    val effectiveBarHidden = barHidden || DialogPresence.active || (fullscreenActive && !fsPeek)
 
     val statusBarHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
         WindowInsets.statusBars.getTop(this).toDp()
@@ -1029,7 +1029,7 @@ fun BrowserScreen(
     // 包进 derivedStateOf 后只有「显示 / 不显示」这个结果翻转时才重组，位移 / 透明度仍在绘制阶段读取。
     val barVisible by remember {
         androidx.compose.runtime.derivedStateOf {
-            !(barHidden || (settings.fullscreenMode && tab.url.isNotEmpty() && !fsPeek)) || hide < 0.995f
+            !(barHidden || DialogPresence.active || (settings.fullscreenMode && tab.url.isNotEmpty() && !fsPeek)) || hide < 0.995f
         }
     }
 
@@ -1223,8 +1223,8 @@ fun BrowserScreen(
                         onOpenDownloads = { pushPage(AppRoute.Downloads) },
                         onHide = { kind ->
                             settings.updateHomeShow(kind, false)
-                            android.widget.Toast.makeText(
-                                context, "已隐藏，可在 设置 → 布局 → 定制主页 中恢复", android.widget.Toast.LENGTH_SHORT,
+                            Toast.makeText(
+                                context, "已隐藏，可在 设置 → 布局 → 定制主页 中恢复", Toast.LENGTH_SHORT,
                             ).show()
                         },
                         editing = favEditing,
@@ -1961,7 +1961,7 @@ fun BrowserScreen(
                     ) {
                         sheet = Sheet.None
                         tab.markAdAtTouch {
-                            android.widget.Toast.makeText(context, "没找到可标记的元素", android.widget.Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "没找到可标记的元素", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -2001,10 +2001,10 @@ fun BrowserScreen(
                         inlineImage -> {
                             val name = "image_" + System.currentTimeMillis() + ".png"
                             val ok = Downloader.saveDataUri(context, imageUrl, name, space = if (tab.privacySpace) 1 else 0)
-                            android.widget.Toast.makeText(
+                            Toast.makeText(
                                 context,
                                 if (ok) "已保存到 Download/Marea" else "保存失败",
-                                android.widget.Toast.LENGTH_SHORT,
+                                Toast.LENGTH_SHORT,
                             ).show()
                         }
                         blobImage -> tab.extractBlob(imageUrl, null, null, "image/*")
@@ -2035,7 +2035,7 @@ fun BrowserScreen(
                     ) {
                         sheet = Sheet.None
                         tab.markAdAtTouch {
-                            android.widget.Toast.makeText(context, "没找到可标记的元素", android.widget.Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "没找到可标记的元素", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -2064,7 +2064,7 @@ fun BrowserScreen(
                         sheet = Sheet.None
                         if (!AdBlock.addUserCosmetic(hostOf(tab.url), hit.selector)) {
                             // 选择器不安全 / 站点名不合法时规则没有保存，不能让人以为下次会自动隐藏
-                            android.widget.Toast.makeText(context, "这个元素无法生成规则，本次仅移除", android.widget.Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "这个元素无法生成规则，本次仅移除", Toast.LENGTH_SHORT).show()
                         }
                         tab.evaluateJs(removeElementJs(hit.selector))
                     }
@@ -2112,7 +2112,7 @@ fun BrowserScreen(
                         Diag.log("LongPress dispatch pick: rule='${rule.name}' url=${pickUrl.take(80)} -> ${out.take(80)}")
                         dispatchPickUrl = null
                         if (!LinkDispatch.dispatch(context, rule, out)) {
-                            android.widget.Toast.makeText(context, "目标应用不可用", android.widget.Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "目标应用不可用", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -2196,10 +2196,10 @@ fun BrowserScreen(
                                     }
                                     if (req.tempPath != null || req.dataUri != null) {
                                         withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                            android.widget.Toast.makeText(
+                                            Toast.makeText(
                                                 context,
                                                 if (saved) "已保存到 Download/Marea" else "保存失败",
-                                                android.widget.Toast.LENGTH_SHORT,
+                                                Toast.LENGTH_SHORT,
                                             ).show()
                                         }
                                     }
@@ -2632,12 +2632,12 @@ fun BrowserScreen(
 private fun dispatchLongPressHit(context: android.content.Context, url: String) {
     LinkDispatch.matchAsync(url, DispatchScope.CLICK) { hit ->
         if (hit == null) {
-            android.widget.Toast.makeText(context, "没有命中分发规则", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "没有命中分发规则", Toast.LENGTH_SHORT).show()
             return@matchAsync
         }
         Diag.log("LongPress dispatch: rule='${hit.first.name}' url=${url.take(80)} -> ${hit.second.take(80)}")
         if (!LinkDispatch.dispatch(context, hit.first, hit.second)) {
-            android.widget.Toast.makeText(context, "目标应用不可用", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "目标应用不可用", Toast.LENGTH_SHORT).show()
         }
     }
 }

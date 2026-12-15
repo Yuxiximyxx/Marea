@@ -6,7 +6,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -117,22 +116,14 @@ class DownloadDialogActivity : ComponentActivity() {
             val context = LocalContext.current
             val settings = remember { AppSettings(context) }
             val systemDark = isSystemInDarkTheme()
-            val dark = when (settings.themeMode) {
-                1 -> false
-                2 -> true
-                else -> systemDark
-            }
+            val dark = systemDark
             val view = LocalView.current
             SideEffect {
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !dark
                 controller.isAppearanceLightNavigationBars = !dark
             }
-            val mode = when (settings.themeMode) {
-                1 -> ColorSchemeMode.Light
-                2 -> ColorSchemeMode.Dark
-                else -> ColorSchemeMode.System
-            }
+            val mode = ColorSchemeMode.System
             val themeController = remember(mode) { ThemeController(mode) }
             MiuixTheme(controller = themeController) {
                 CompositionLocalProvider(LocalBlurMode provides settings.blurMode) {

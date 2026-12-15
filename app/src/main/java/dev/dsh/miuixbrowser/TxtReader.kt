@@ -11,7 +11,6 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1213,22 +1212,14 @@ class TxtReaderActivity : ComponentActivity() {
             val context = LocalContext.current
             val settings = remember { AppSettings(context) }
             val systemDark = isSystemInDarkTheme()
-            val dark = when (settings.themeMode) {
-                1 -> false
-                2 -> true
-                else -> systemDark
-            }
+            val dark = systemDark
             val view = LocalView.current
             SideEffect {
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !dark
                 controller.isAppearanceLightNavigationBars = !dark
             }
-            val mode = when (settings.themeMode) {
-                1 -> ColorSchemeMode.Light
-                2 -> ColorSchemeMode.Dark
-                else -> ColorSchemeMode.System
-            }
+            val mode = ColorSchemeMode.System
             val themeController = remember(mode) { ThemeController(mode) }
             MiuixTheme(controller = themeController) {
                 CompositionLocalProvider(LocalBlurMode provides settings.blurMode) {
@@ -1743,10 +1734,12 @@ private fun TxtReaderScreen(uri: Uri, name: String, space: Int, onClose: () -> U
         // 本书指定了单条规则时只用它切章（本书专用，忽略其全局启停）；
         // 未指定（自动）沿用全局规则列表顺序的现行口径
         val chosenRule = ruleChoice?.let { id -> tocRules.firstOrNull { it.id == id } }
-        val chapters = TxtChapters.split(
-            paragraphs,
-            if (chosenRule != null) listOf(chosenRule.copy(enabled = true)) else tocRules,
-        )
+        val chapters = withContext(Dispatchers.Default) {
+            TxtChapters.split(
+                paragraphs,
+                if (chosenRule != null) listOf(chosenRule.copy(enabled = true)) else tocRules,
+            )
+        }
         book = TxtBook(
             paragraphs = paragraphs,
             chapters = chapters,
