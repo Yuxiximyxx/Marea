@@ -36,7 +36,19 @@ internal object MareaAiConfig {
     private const val PREFS = "mafari_settings"
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    fun baseUrl(context: Context): String = prefs(context).getString("ai_base_url", "").orEmpty()
+    // 服务商预设与 Marea 设置 AiConfig.PROVIDERS 保持一致；ai_base_url 已同步生效地址，此处兜底解析
+    private val providerBaseUrls = mapOf(
+        "deepseek" to "https://api.deepseek.com/v1",
+        "openai" to "https://api.openai.com/v1",
+        "qwen" to "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "kimi" to "https://api.moonshot.cn/v1",
+        "zhipu" to "https://open.bigmodel.cn/api/paas/v4",
+        "siliconflow" to "https://api.siliconflow.cn/v1",
+        "openrouter" to "https://openrouter.ai/api/v1",
+    )
+    fun baseUrl(context: Context): String =
+        providerBaseUrls[prefs(context).getString("ai_provider", "").orEmpty()]
+            ?: prefs(context).getString("ai_base_url", "").orEmpty()
     fun apiKey(context: Context): String = prefs(context).getString("ai_api_key", "").orEmpty()
     fun model(context: Context): String = prefs(context).getString("ai_model", "").orEmpty()
     fun configured(context: Context): Boolean =

@@ -786,7 +786,7 @@ private fun ReaderBookTocPage(
                             } else {
                                 Toast.makeText(
                                     tocContext,
-                                    "先在 Marea 设置 → AI 配置里填接口地址、Key 与模型",
+                                    "先在 Marea 设置 → AI 配置里选服务商、填 Key 并选模型",
                                     Toast.LENGTH_LONG,
                                 ).show()
                             }

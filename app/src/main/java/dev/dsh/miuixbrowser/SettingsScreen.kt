@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.webkit.WebViewCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -415,53 +419,9 @@ fun SettingsScreen(
                 }
 
                 Box(Modifier.onGloballyPositioned { groupOffsets[5] = it.positionInParent().y }) {
-                    GroupTitle("AI 配置", help = "OpenAI 兼容接口，用于阅读器 AI 识别目录规则。未配置时零网络请求；API Key 只存本机，不进日志与诊断导出。常用接口：OpenAI https://api.openai.com/v1、DeepSeek https://api.deepseek.com/v1、通义 https://dashscope.aliyuncs.com/compatible-mode/v1。")
+                    GroupTitle("AI 配置", help = "选择常用服务商后只填 API Key，填完自动获取模型列表供选择；选自定义才手填接口地址。用于阅读器 AI 识别目录规则，未配置时零网络请求；API Key 只存本机，不进日志与诊断导出。")
                 }
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    insideMargin = PaddingValues(16.dp),
-                ) {
-                    var aiBase by remember { mutableStateOf(AiConfig.baseUrl(context)) }
-                    var aiKey by remember { mutableStateOf(AiConfig.apiKey(context)) }
-                    var aiModel by remember { mutableStateOf(AiConfig.model(context)) }
-                    Column(Modifier.fillMaxWidth()) {
-                        TextField(
-                            value = aiBase,
-                            onValueChange = {
-                                aiBase = it
-                                AiConfig.save(context, it, aiKey, aiModel)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = "接口地址 baseURL（如 https://api.deepseek.com/v1）",
-                            singleLine = true,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        TextField(
-                            value = aiKey,
-                            onValueChange = {
-                                aiKey = it
-                                AiConfig.save(context, aiBase, it, aiModel)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = "API Key（只存本机）",
-                            singleLine = true,
-                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        TextField(
-                            value = aiModel,
-                            onValueChange = {
-                                aiModel = it
-                                AiConfig.save(context, aiBase, aiKey, it)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = "模型名（如 deepseek-chat / gpt-4o-mini）",
-                            singleLine = true,
-                        )
-                    }
-                }
+                AiConfigCard(backdrop = if (glass) backdrop else null)
 
                 Box(Modifier.onGloballyPositioned { groupOffsets[6] = it.positionInParent().y }) { GroupTitle("关于") }
                 Card(
@@ -960,6 +920,268 @@ private fun privacyEnhanceSummary(settings: AppSettings): String {
     val fp = AdBlock.let { listOf(it.fpCanvas, it.fpWebgl, it.fpAudio, it.fpFonts).count { on -> on } }
     val n = (if (settings.sendDnt) 1 else 0) + (if (settings.webrtcDisabled) 1 else 0) + (if (fp > 0) 1 else 0)
     return if (n == 0) "禁止跟踪请求 · 指纹保护 · 禁用 WebRTC" else "已开启 $n / 3 项 · 禁止跟踪请求 · 指纹保护 · 禁用 WebRTC"
+}
+
+/** AI 配置卡：服务商选择（自定义才手填地址）→ 填 Key 自动获取模型 → 模型竖排勾选，失败手填兜底。 */
+@Composable
+private fun AiConfigCard(backdrop: top.yukonga.miuix.kmp.blur.Backdrop?) {
+    val context = LocalContext.current
+    var providerId by remember { mutableStateOf(AiConfig.providerId(context)) }
+    var customBase by remember { mutableStateOf(AiConfig.customBaseUrl(context)) }
+    var aiKey by remember { mutableStateOf(AiConfig.apiKey(context)) }
+    var aiModel by remember { mutableStateOf(AiConfig.model(context)) }
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var fetching by remember { mutableStateOf(false) }
+    var fetchFailed by remember { mutableStateOf(false) }
+    var manualModel by remember { mutableStateOf(false) }
+    var showModels by remember { mutableStateOf(false) }
+    var fetchTick by remember { mutableStateOf(0) }
+    var fetchDelayMs by remember { mutableStateOf(0L) }
+
+    val provider = AiConfig.PROVIDERS.firstOrNull { it.id == providerId }
+    val effectiveBase = provider?.baseUrl ?: customBase.trim()
+
+    fun persist(
+        pid: String = providerId,
+        custom: String = customBase,
+        key: String = aiKey,
+        model: String = aiModel,
+    ) = AiConfig.save(context, pid, custom, key, model)
+
+    // 旧配置迁移落盘：生效地址同步到 ai_base_url，Legado 侧直接读
+    LaunchedEffect(Unit) { persist() }
+
+    fun requestFetch(delayMs: Long) {
+        if (effectiveBase.isBlank() || aiKey.isBlank()) return
+        fetchDelayMs = delayMs
+        fetchTick++
+    }
+
+    LaunchedEffect(fetchTick) {
+        if (fetchTick == 0) return@LaunchedEffect
+        if (fetchDelayMs > 0) delay(fetchDelayMs)
+        val base = effectiveBase
+        val key = aiKey
+        if (base.isBlank() || key.isBlank()) return@LaunchedEffect
+        fetching = true
+        runCatching { AiConfig.fetchModels(base, key) }
+            .onSuccess {
+                models = it
+                fetchFailed = false
+                manualModel = false
+            }
+            .onFailure {
+                models = emptyList()
+                fetchFailed = true
+                Toast.makeText(
+                    context,
+                    (it.message ?: "获取模型失败") + "，可手填模型名",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        fetching = false
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        insideMargin = PaddingValues(16.dp),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            AppDropdownPreference(
+                backdrop = backdrop,
+                title = "服务商",
+                summary = provider?.baseUrl ?: "自定义接口地址",
+                items = AiConfig.PROVIDERS.map { it.name } + "自定义",
+                selectedIndex = AiConfig.PROVIDERS.indexOfFirst { it.id == providerId }
+                    .takeIf { it >= 0 } ?: AiConfig.PROVIDERS.size,
+                insideMargin = PaddingValues(0.dp),
+                onSelectedIndexChange = { index ->
+                    providerId = AiConfig.PROVIDERS.getOrNull(index)?.id ?: AiConfig.CUSTOM_ID
+                    models = emptyList()
+                    fetchFailed = false
+                    persist(pid = providerId)
+                    // 已填 Key 时选定服务商即自动获取模型
+                    val base = AiConfig.PROVIDERS.getOrNull(index)?.baseUrl ?: customBase.trim()
+                    if (base.isNotBlank() && aiKey.isNotBlank()) {
+                        fetchDelayMs = 0L
+                        fetchTick++
+                    }
+                },
+            )
+            if (provider == null) {
+                Spacer(Modifier.height(10.dp))
+                TextField(
+                    value = customBase,
+                    onValueChange = {
+                        customBase = it
+                        persist(custom = it)
+                        if (it.isNotBlank() && aiKey.isNotBlank()) {
+                            fetchDelayMs = 900L
+                            fetchTick++
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "接口地址 baseURL（如 https://api.example.com/v1）",
+                    singleLine = true,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            TextField(
+                value = aiKey,
+                onValueChange = {
+                    aiKey = it
+                    persist(key = it)
+                    // 填完 Key（停顿防抖）自动获取模型列表
+                    if (it.isNotBlank() && effectiveBase.isNotBlank()) {
+                        fetchDelayMs = 900L
+                        fetchTick++
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = "API Key（只存本机）",
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            )
+            Spacer(Modifier.height(10.dp))
+            when {
+                fetching -> Text(
+                    text = "正在获取模型列表…",
+                    fontSize = 14.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                models.isNotEmpty() && !manualModel -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showModels = true }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "模型",
+                                fontSize = 16.sp,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = aiModel.ifBlank { "已获取 ${models.size} 个模型，点选一个" },
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        Text(
+                            text = "›",
+                            fontSize = 18.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        AppTextButton(
+                            text = "重新获取",
+                            onClick = { requestFetch(0L) },
+                            inPage = true,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        AppTextButton(
+                            text = "手填模型名",
+                            onClick = { manualModel = true },
+                            inPage = true,
+                        )
+                    }
+                }
+                else -> {
+                    TextField(
+                        value = aiModel,
+                        onValueChange = {
+                            aiModel = it
+                            persist(model = it)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = if (fetchFailed) {
+                            "模型名（获取失败，手填兜底）"
+                        } else {
+                            "模型名（填 Key 后自动获取可选，也可手填）"
+                        },
+                        singleLine = true,
+                    )
+                    if (aiKey.isNotBlank() && effectiveBase.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            AppTextButton(
+                                text = if (models.isNotEmpty()) "改回选择模型" else "获取模型列表",
+                                onClick = {
+                                    if (models.isNotEmpty()) manualModel = false else requestFetch(0L)
+                                },
+                                inPage = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 模型竖排勾选弹窗（§4.3）：长列表带搜索、封顶滚动，行尾主色对勾
+    var modelQuery by remember(showModels) { mutableStateOf("") }
+    AppGlassDialog(
+        show = showModels,
+        title = "选择模型",
+        backdrop = backdrop,
+        onDismissRequest = { showModels = false },
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            if (models.size > 12) {
+                TextField(
+                    value = modelQuery,
+                    onValueChange = { modelQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "搜索模型",
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            val shown = if (modelQuery.isBlank()) {
+                models
+            } else {
+                models.filter { it.contains(modelQuery.trim(), ignoreCase = true) }
+            }
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                items(shown) { model ->
+                    val selected = model == aiModel
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .clickable {
+                                aiModel = model
+                                persist(model = model)
+                                showModels = false
+                            }
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = model,
+                            fontSize = 16.sp,
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) {
+                            Text(
+                                text = "✓",
+                                fontSize = 18.sp,
+                                color = MiuixTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
