@@ -79,7 +79,9 @@ import io.legado.app.data.entities.Bookmark
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isLocalTxt
 import io.legado.app.ui.book.read.ReadMenuSourceDropdown
+import io.legado.app.ui.book.toc.AiTocRuleDialogs
 import io.legado.app.ui.book.toc.DownloadState
+import io.legado.app.ui.book.toc.MareaAiConfig
 import io.legado.app.ui.book.toc.TocBookmarkItemUi
 import io.legado.app.ui.book.toc.TocEffect
 import io.legado.app.ui.book.toc.TocIntent
@@ -659,6 +661,16 @@ private fun ReaderBookTocPage(
     val focusRequester = remember { FocusRequester() }
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
     var fabExpanded by rememberSaveable { mutableStateOf(false) }
+    var showAiTocRule by remember { mutableStateOf(false) }
+    val tocContext = LocalContext.current
+    state.book?.takeIf { it.isLocalTxt }?.let { book ->
+        AiTocRuleDialogs(
+            book = book,
+            showConfirm = showAiTocRule,
+            onDismissConfirm = { showAiTocRule = false },
+            onApplyRule = { onIntent(TocIntent.SaveTocRegex(it)) },
+        )
+    }
     val selected = action.selectedIds.isNotEmpty()
     val selectAllText = stringResource(R.string.select_all)
     val invertText = stringResource(R.string.invert_selection)
@@ -768,6 +780,17 @@ private fun ReaderBookTocPage(
                         onIntent = onIntent,
                         onDismiss = { menuExpanded = false },
                         onEditLocalTocRule = onEditLocalTocRule,
+                        onAiTocRule = {
+                            if (MareaAiConfig.configured(tocContext)) {
+                                showAiTocRule = true
+                            } else {
+                                Toast.makeText(
+                                    tocContext,
+                                    "先在 Marea 设置 → AI 配置里填接口地址、Key 与模型",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        },
                     )
                 }
             }
@@ -1067,6 +1090,7 @@ private fun ReaderBookTocMenu(
     onIntent: (TocIntent) -> Unit,
     onDismiss: () -> Unit,
     onEditLocalTocRule: (String?) -> Unit,
+    onAiTocRule: () -> Unit = {},
 ) {
     val book = state.book
     fun dispatch(intent: TocIntent) {
@@ -1098,6 +1122,13 @@ private fun ReaderBookTocMenu(
                 onClick = {
                     onDismiss()
                     onEditLocalTocRule(book.tocUrl)
+                },
+            )
+            RoundDropdownMenuItem(
+                text = "✨ AI 识别目录规则",
+                onClick = {
+                    onDismiss()
+                    onAiTocRule()
                 },
             )
         }

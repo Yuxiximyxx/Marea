@@ -1,6 +1,7 @@
 package io.legado.app.ui.book.toc.rule.preview
 
 import androidx.compose.runtime.Stable
+import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.TxtTocRule
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -17,6 +18,7 @@ data class TxtTocRulePreviewUiState(
     val editingRule: TxtTocRule? = null,
     val searchQuery: String = "",
     val showSearch: Boolean = false,
+    val book: Book? = null,
 ) {
     val filteredRules: ImmutableList<TocRulePreviewItem>
         get() = if (searchQuery.isBlank()) rules

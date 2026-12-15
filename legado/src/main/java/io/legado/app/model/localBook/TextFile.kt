@@ -62,7 +62,7 @@ class TextFile(private var book: Book) {
     private val blank: Byte = 0x0a
 
     //默认从文件中获取数据的长度
-    private val bufferSize = 512000
+    private val bufferSize = 2 * 1024 * 1024
 
     //使用正则划分目录，每个章节的最大允许长度
     private val maxLengthWithToc = 102400
@@ -277,7 +277,7 @@ class TextFile(private var book: Book) {
                             val lastChapter = toc.last()
                             if (volumePattern == null) {
                                 lastChapter.isVolume =
-                                    chapterContent.substringAfter(lastChapter.title).isBlank()
+                                    isBlankAfterTitle(chapterContent, lastChapter.title)
                             } else {
                                 lastChapter.isVolume = volumePattern.containsMatchIn(lastChapter.title)
                             }
@@ -301,7 +301,7 @@ class TextFile(private var book: Book) {
                             val lastChapter = toc.last()
                             if (volumePattern == null) {
                                 lastChapter.isVolume =
-                                    chapterContent.substringAfter(lastChapter.title).isBlank()
+                                    isBlankAfterTitle(chapterContent, lastChapter.title)
                             } else {
                                 lastChapter.isVolume = volumePattern.containsMatchIn(lastChapter.title)
                             }
@@ -363,8 +363,6 @@ class TextFile(private var book: Book) {
                 }
             }
         }
-        System.gc()
-        System.runFinalization()
         return toc to bookWordCount
     }
 
@@ -486,6 +484,16 @@ class TextFile(private var book: Book) {
             else -> 1
         }
         return chars * bytesPerChar
+    }
+
+    /** 章节内容去掉标题后是否全空白（不做 substring 拷贝，大书逐章调用）。 */
+    private fun isBlankAfterTitle(content: String, title: String): Boolean {
+        val idx = content.indexOf(title)
+        val from = if (idx >= 0) idx + title.length else 0
+        for (i in from until content.length) {
+            if (!content[i].isWhitespace()) return false
+        }
+        return true
     }
 
     /**

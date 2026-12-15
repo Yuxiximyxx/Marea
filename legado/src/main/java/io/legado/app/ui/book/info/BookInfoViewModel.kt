@@ -55,6 +55,7 @@ import io.legado.app.help.book.addType
 import io.legado.app.help.book.getDisplayTagList
 import io.legado.app.help.book.getExportFileName
 import io.legado.app.help.book.isLocal
+import io.legado.app.help.book.isLocalModified
 import io.legado.app.help.book.isNotShelf
 import io.legado.app.help.book.isSameNameAuthor
 import io.legado.app.help.book.isWebFile
@@ -1273,11 +1274,19 @@ class BookInfoViewModel(
         syncUiState(isTocLoading = showLoading)
         if (book.isLocal) {
             execute(scope) {
-                LocalBook.getChapterList(book).also {
-                    bookRepository.update(book)
-                    bookRepository.deleteChaptersByBook(book.bookUrl)
-                    bookRepository.insertChapters(*it.toTypedArray())
-                    ReadBook.onChapterListUpdated(book)
+                // 目录已落库且文件未改：直接用缓存，不删表重插（大书几千章反复写库是卡顿源之一）
+                val cached = if (!book.isLocalModified()) {
+                    bookRepository.getChapters(book.bookUrl)
+                } else {
+                    emptyList()
+                }
+                if (cached.isNotEmpty()) {
+                    cached
+                } else {
+                    LocalBook.getChapterList(book, forceRefresh = true).also {
+                        bookRepository.replaceChaptersAndUpdateBook(book, it)
+                        ReadBook.onChapterListUpdated(book)
+                    }
                 }
             }.onSuccess {
                 currentBook = book

@@ -34,6 +34,7 @@ import io.legado.app.help.book.getLocalUri
 import io.legado.app.help.book.getRemoteUrl
 import io.legado.app.help.book.isArchive
 import io.legado.app.help.book.isEpub
+import io.legado.app.help.book.isLocalModified
 import io.legado.app.help.book.isMobi
 import io.legado.app.help.book.isPdf
 import io.legado.app.help.book.isUmd
@@ -128,8 +129,21 @@ object LocalBook {
         }
     }
 
+    /**
+     * 本地书目录。默认走 DB 缓存快路：目录已落库且文件未修改时直接回缓存，
+     * 不重读整本、不重跑目录规则（此前每次进详情/目录都全量重匹配，大书必卡）。
+     * 只有显式「更新目录」/改规则时传 [forceRefresh] 才重新解析。
+     */
     @Throws(TocEmptyException::class)
-    fun getChapterList(book: Book): ArrayList<BookChapter> {
+    fun getChapterList(book: Book, forceRefresh: Boolean = false): ArrayList<BookChapter> {
+        if (!forceRefresh && !book.isLocalModified()) {
+            val cached = appDb.bookChapterDao.getChapterList(book.bookUrl)
+            if (cached.isNotEmpty()) {
+                val list = ArrayList(cached)
+                book.totalChapterNum = list.size
+                return list
+            }
+        }
         val chapters = when {
             book.isEpub -> {
                 EpubFile.getChapterList(book)

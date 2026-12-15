@@ -45,6 +45,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
 import io.legado.app.data.entities.TxtTocRule
+import io.legado.app.help.book.isLocalTxt
+import io.legado.app.ui.book.toc.AiTocRuleDialogs
+import io.legado.app.ui.book.toc.MareaAiConfig
+import android.widget.Toast
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.adaptiveContentPadding
 import io.legado.app.ui.theme.adaptiveHorizontalPadding
@@ -96,6 +103,7 @@ fun TxtTocRulePreviewRouteScreen(
         state = uiState,
         onIntent = viewModel::onIntent,
         onBack = onBack,
+        onApplyAiRule = onApplyRule,
     )
 }
 
@@ -105,7 +113,18 @@ fun TxtTocRulePreviewScreen(
     state: TxtTocRulePreviewUiState,
     onIntent: (TxtTocRulePreviewIntent) -> Unit,
     onBack: () -> Unit,
+    onApplyAiRule: (String) -> Unit = {},
 ) {
+    var showAiTocRule by remember { mutableStateOf(false) }
+    val aiContext = LocalContext.current
+    state.book?.takeIf { it.isLocalTxt }?.let { book ->
+        AiTocRuleDialogs(
+            book = book,
+            showConfirm = showAiTocRule,
+            onDismissConfirm = { showAiTocRule = false },
+            onApplyRule = onApplyAiRule,
+        )
+    }
     // Chapter list bottom sheet
     when (val sheet = state.activeSheet) {
         is TxtTocRulePreviewSheet.ChapterList -> {
@@ -250,6 +269,21 @@ fun TxtTocRulePreviewScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (state.book?.isLocalTxt == true) {
+                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                            AiTocRuleEntryCard {
+                                if (MareaAiConfig.configured(aiContext)) {
+                                    showAiTocRule = true
+                                } else {
+                                    Toast.makeText(
+                                        aiContext,
+                                        "先在 Marea 设置 → AI 配置里填接口地址、Key 与模型",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
                     itemsIndexed(displayRules, key = { _, item -> item.rule.id }) { _, item ->
                         RulePreviewCard(
                             item = item,
@@ -271,6 +305,21 @@ fun TxtTocRulePreviewScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    if (state.book?.isLocalTxt == true) {
+                        item {
+                            AiTocRuleEntryCard {
+                                if (MareaAiConfig.configured(aiContext)) {
+                                    showAiTocRule = true
+                                } else {
+                                    Toast.makeText(
+                                        aiContext,
+                                        "先在 Marea 设置 → AI 配置里填接口地址、Key 与模型",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
                     itemsIndexed(displayRules, key = { _, item -> item.rule.id }) { _, item ->
                         RulePreviewListItem(
                             item = item,
@@ -476,6 +525,26 @@ private fun ChapterListSheetContent(
                     )
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun AiTocRuleEntryCard(onClick: () -> Unit) {
+    GlassCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            AppText(
+                text = "✨ AI 识别目录规则",
+                style = LegadoTheme.typography.titleSmall,
+                color = LegadoTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            AppText(
+                text = "现有规则都不贴合时，用你配置的大模型看样本生成规则",
+                style = LegadoTheme.typography.bodySmall,
+                color = LegadoTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

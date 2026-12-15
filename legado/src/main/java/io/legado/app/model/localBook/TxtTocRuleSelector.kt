@@ -26,6 +26,32 @@ internal fun selectTxtTocRule(
     minChapterMatches: Int = MIN_TXT_TOC_CHAPTER_MATCHES,
     onInvalidPattern: (TxtTocRule, PatternSyntaxException) -> Unit = { _, _ -> },
 ): TxtTocRule? {
+    // 两段采样：先只扫开头 128K 字符，命中足够多就直接定规则，
+    // 不让十几条规则在 512K 样本上逐条全扫（大书首次打开的主要耗时之一）。
+    // 开头样本分不出（长简介/命中太少）才退回全样本。
+    if (sample.length > FIRST_STAGE_SAMPLE_CHARS) {
+        val (rule, count) = selectOnSample(
+            rules, sample.substring(0, FIRST_STAGE_SAMPLE_CHARS),
+            minChapterMatches, onInvalidPattern,
+        )
+        if (rule != null && count >= FIRST_STAGE_ENOUGH_MATCHES) return rule
+    }
+    return selectOnSample(rules, sample, minChapterMatches, onInvalidPattern).first
+}
+
+private const val FIRST_STAGE_SAMPLE_CHARS = 128 * 1024
+private const val FIRST_STAGE_ENOUGH_MATCHES = 8
+/** 单条规则在样本上的计数上限：超过后精确值不再影响选择，避免病态规则全扫。 */
+private const val MAX_COUNTED_MATCHES = 128
+/** 单条规则样本匹配的时间熔断（灾难性回溯规则直接放弃）。 */
+private const val RULE_DEADLINE_MS = 1500L
+
+private fun selectOnSample(
+    rules: List<TxtTocRule>,
+    sample: String,
+    minChapterMatches: Int,
+    onInvalidPattern: (TxtTocRule, PatternSyntaxException) -> Unit,
+): Pair<TxtTocRule?, Int> {
     var maxNum = minChapterMatches
     var bestRule: TxtTocRule? = null
     // 序号大的规则先参与，命中数相等时由后到的低序号规则覆盖（低序号优先）
@@ -42,8 +68,28 @@ internal fun selectTxtTocRule(
             bestRule = tocRule
         }
     }
-    return bestRule
+    return bestRule to maxNum
 }
+
+/** 带截止时间的 CharSequence：正则引擎逐字读取时定期检查，超时抛错熔断。 */
+private class DeadlineCharSequence(
+    private val delegate: CharSequence,
+    private val deadlineMs: Long,
+) : CharSequence {
+    private var checks = 0
+    override val length: Int get() = delegate.length
+    override fun get(index: Int): Char {
+        if (++checks and 0x3FFF == 0 && System.currentTimeMillis() > deadlineMs) {
+            throw RegexTimeoutException()
+        }
+        return delegate[index]
+    }
+    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+        delegate.subSequence(startIndex, endIndex)
+    override fun toString(): String = delegate.toString()
+}
+
+internal class RegexTimeoutException : RuntimeException("regex deadline exceeded")
 
 /**
  * 统计“章节样”的匹配数。
@@ -55,12 +101,18 @@ internal fun selectTxtTocRule(
 internal fun countChapterLikeMatches(pattern: Regex, sample: String, minGap: Int = 1000): Int {
     var start = 0
     var num = 0
-    for (m in pattern.findAll(sample)) {
-        if (m.value.isEmpty()) continue
-        if (start == 0 || m.range.first - start > minGap) {
-            num++
-            start = m.range.last + 1
+    val guarded = DeadlineCharSequence(sample, System.currentTimeMillis() + RULE_DEADLINE_MS)
+    try {
+        for (m in pattern.findAll(guarded)) {
+            if (m.value.isEmpty()) continue
+            if (start == 0 || m.range.first - start > minGap) {
+                num++
+                start = m.range.last + 1
+                if (num >= MAX_COUNTED_MATCHES) break
+            }
         }
+    } catch (e: RegexTimeoutException) {
+        return 0
     }
     return num
 }

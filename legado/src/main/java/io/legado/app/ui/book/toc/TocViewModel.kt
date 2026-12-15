@@ -716,7 +716,7 @@ class TocViewModel(
                 MobiFile.clear()
             }
             kotlin.runCatching {
-                LocalBook.getChapterList(book).let {
+                LocalBook.getChapterList(book, forceRefresh = true).let {
                     bookRepository.replaceChaptersAndUpdateBook(book, it)
                     ReadBook.onChapterListUpdated(book)
                 }
@@ -832,7 +832,7 @@ class TocViewModel(
         _isUploading.value = true
         execute {
             bookRepository.update(book)
-            LocalBook.getChapterList(book).let { chapters ->
+            LocalBook.getChapterList(book, forceRefresh = true).let { chapters ->
                 bookRepository.replaceChaptersAndUpdateBook(book, chapters)
                 ReadBook.onChapterListUpdated(book)
                 //bookState.value = book

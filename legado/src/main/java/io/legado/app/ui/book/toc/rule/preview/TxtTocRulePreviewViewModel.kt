@@ -115,6 +115,7 @@ class TxtTocRulePreviewViewModel(
                 rules = previewItems.toImmutableList(),
                 currentRule = currentRule,
                 selectedRule = currentRule,
+                book = book,
             )
         }
 
@@ -127,17 +128,17 @@ class TxtTocRulePreviewViewModel(
     private fun computeChaptersLazy(book: Book, rules: List<TxtTocRule>) {
         lazyComputeJob?.cancel()
         lazyComputeJob = viewModelScope.launch(Dispatchers.IO) {
-            val resultMap = mutableMapOf<Long, TocRulePreviewItem>()
+            // 逐条回填：每条规则扫完整本才出数，全部算完再刷新会让页面长时间全是转圈
             for (tocRule in rules) {
                 ensureActive()
                 val item = computePreview(book, tocRule)
-                resultMap[item.rule.id] = item
-            }
-            _uiState.update { state ->
-                val newRules = state.rules.map { existing ->
-                    resultMap[existing.rule.id] ?: existing
-                }.toImmutableList()
-                state.copy(rules = newRules)
+                _uiState.update { state ->
+                    state.copy(
+                        rules = state.rules.map { existing ->
+                            if (existing.rule.id == item.rule.id) item else existing
+                        }.toImmutableList()
+                    )
+                }
             }
         }
     }
