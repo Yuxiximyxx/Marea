@@ -14,6 +14,8 @@ import io.legado.app.utils.EncodingDetect
 import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.StringUtils
 import io.legado.app.utils.Utf8BomUtils
+import io.legado.app.utils.FileDoc
+import io.legado.app.utils.parseToUri
 import org.koin.core.context.GlobalContext
 import java.io.FileNotFoundException
 import java.nio.charset.Charset
@@ -98,7 +100,20 @@ class TextFile(private var book: Book) {
             }
         }
         val volumePattern = getVolumePattern(book.tocUrl)
-        val (toc, wordCount) = analyze(Regex(book.tocUrl, RegexOption.MULTILINE), volumePattern)
+        var (toc, wordCount) = analyze(Regex(book.tocUrl, RegexOption.MULTILINE), volumePattern)
+        if (toc.isEmpty() || (book.tocUrl.isBlank() && toc.size <= 1)) {
+            // 无目录规则匹配：整本一章（章名=书名），不再按字数拆分
+            val fileSize = runCatching { FileDoc.fromUri(book.bookUrl.parseToUri(), false).size }
+                .getOrDefault(0L)
+            toc = arrayListOf(
+                BookChapter().apply {
+                    title = book.name
+                    start = 0L
+                    end = fileSize
+                    wordCount = StringUtils.wordCountFormat(wordCount)
+                },
+            )
+        }
         book.wordCount = StringUtils.wordCountFormat(wordCount)
         book.upKind()
         toc.forEachIndexed { index, bookChapter ->

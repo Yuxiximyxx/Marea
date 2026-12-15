@@ -1740,10 +1740,12 @@ private fun TxtReaderScreen(uri: Uri, name: String, space: Int, onClose: () -> U
                 if (chosenRule != null) listOf(chosenRule.copy(enabled = true)) else tocRules,
             )
         }
+        // 无规则匹配：整本一章，章名=书名，目录只显示一条
+        val effectiveChapters = chapters.ifEmpty { listOf(TxtChapter(name, 0)) }
         book = TxtBook(
             paragraphs = paragraphs,
-            chapters = chapters,
-            chapterStarts = chapters.map { it.paragraphIndex }.toHashSet(),
+            chapters = effectiveChapters,
+            chapterStarts = effectiveChapters.map { it.paragraphIndex }.toHashSet(),
             encodingLabel = decoded.encoding,
         )
         bookVersion++
