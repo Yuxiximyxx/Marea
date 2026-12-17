@@ -98,6 +98,15 @@ class App : Application(), SingletonImageLoader.Factory {
         return get()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // 浏览器 WebView 与阅读同进程，内存紧张时先释放可重建的图片缓存
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            runCatching { io.legado.app.model.ImageProvider.trimMemory() }
+            runCatching { get<ImageLoader>().memoryCache?.clear() }
+        }
+    }
+
     override fun onCreate() {
         // 首行初始化设置快照层：同步预加载 DataStore（触发 SP 迁移），
         // 之后所有 getPref* 门面读取均为纯内存查找，须先于一切主题/配置读取

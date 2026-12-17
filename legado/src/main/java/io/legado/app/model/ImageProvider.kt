@@ -116,9 +116,9 @@ object ImageProvider {
         val lruSize = bitmapLruCache.size()
         val byteCount = bitmap.byteCount
         val size = if (byteCount > lruMaxSize) {
-            min(256 * M, (byteCount * 1.3).toInt())
+            min(64 * M, (byteCount * 1.3).toInt())
         } else if (lruSize + byteCount > lruMaxSize && bitmapLruCache.count < 5) {
-            min(256 * M, (lruSize + byteCount * 1.3).toInt())
+            min(64 * M, (lruSize + byteCount * 1.3).toInt())
         } else {
             lruMaxSize
         }
@@ -231,6 +231,18 @@ object ImageProvider {
     suspend fun clear() {
         withContext(IO) {
             bitmapLruCache.evictAll()
+            // 自动扩容只涨不缩会让上限永久停在峰值，退出阅读时收回配置值
+            if (bitmapLruCache.maxSize() > cacheSize) {
+                bitmapLruCache.resize(cacheSize)
+            }
+        }
+    }
+
+    /** 系统内存紧张时主动释放图片缓存，避免与浏览器 WebView 叠加被杀。 */
+    fun trimMemory() {
+        bitmapLruCache.evictAll()
+        if (bitmapLruCache.maxSize() > cacheSize) {
+            bitmapLruCache.resize(cacheSize)
         }
     }
 

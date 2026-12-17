@@ -154,7 +154,7 @@ class ReadBookController(
         pageChanged = false
     }
 
-    private val readerImageCache = object : LruCache<String, android.graphics.Bitmap>(32 * 1024 * 1024) {
+    private val readerImageCache = object : LruCache<String, android.graphics.Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.allocationByteCount
     }
     private val readerImageLoads = ConcurrentHashMap<String, Deferred<android.graphics.Bitmap?>>()

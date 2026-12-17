@@ -2,6 +2,7 @@ package io.legado.app.di
 
 import android.os.Build
 import coil3.ImageLoader
+import coil3.memory.MemoryCache
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import coil3.request.crossfade
@@ -480,6 +481,12 @@ val appModule = module {
 
     single<ImageLoader> {
         ImageLoader.Builder(get())
+            // 默认按 largeHeap 堆比例取 25%，与阅读图片缓存+WebView 同进程叠加过高，封顶 48MB
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizeBytes(48 * 1024 * 1024)
+                    .build()
+            }
             .components {
                 if (Build.VERSION.SDK_INT >= 28) {
                     add(AnimatedImageDecoder.Factory())
