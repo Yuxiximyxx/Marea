@@ -29,7 +29,7 @@ class TextFile(private var book: Book) {
     @Suppress("ConstPropertyName")
     companion object {
         private val padRegex = "^[\\n\\s]+".toRegex()
-        private const val txtBufferSize = 8 * 1024 * 1024
+        private const val txtBufferSize = 4 * 1024 * 1024
         private var textFile: TextFile? = null
 
         @Synchronized
@@ -146,26 +146,25 @@ class TextFile(private var book: Book) {
         }
 
         val count = (end - start).toInt()
-        val buffer = ByteArray(count)
-
-        @Suppress("ConvertTwoComparisonsToRangeCheck")
-        if (start < bufferEnd && end > bufferEnd || start < bufferStart && end > bufferStart) {
-            /** 章节内容在缓冲区交界处 */
+        // 无规则整本一章时 count 可达整本书大小，避免再拷贝一份 ByteArray：
+        // 缓冲区内直接按偏移解码，交界/超缓冲时流式读入唯一一份。
+        val raw = if (start >= bufferStart && end <= bufferEnd) {
+            String(txtBuffer!!, (start - bufferStart).toInt(), count, charset)
+        } else {
+            val buffer = ByteArray(count)
             LocalBook.getBookInputStream(book).use { bis ->
                 bis.skip(start)
-                bis.read(buffer)
+                var read = 0
+                while (read < count) {
+                    val n = bis.read(buffer, read, count - read)
+                    if (n <= 0) break
+                    read += n
+                }
             }
-        } else {
-            /** 章节内容在缓冲区内 */
-            txtBuffer!!.copyInto(
-                buffer,
-                0,
-                (start - bufferStart).toInt(),
-                (end - bufferStart).toInt()
-            )
+            String(buffer, charset)
         }
 
-        return String(buffer, charset)
+        return raw
             .substringAfter(chapter.title)
             .replace(padRegex, "　　")
     }
