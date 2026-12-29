@@ -9,7 +9,12 @@ import io.legado.app.data.entities.TxtTocRule
 import io.legado.app.data.repository.BookRepository
 import io.legado.app.data.repository.TxtTocRuleRepository
 import io.legado.app.help.DefaultData
+import io.legado.app.model.localBook.DeadlineCharSequence
 import io.legado.app.model.localBook.LocalBook
+import io.legado.app.model.localBook.RegexTimeoutException
+import io.legado.app.utils.FileDoc
+import io.legado.app.utils.parseToUri
+import java.io.BufferedInputStream
 import io.legado.app.utils.Utf8BomUtils
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +59,24 @@ class TxtTocRulePreviewViewModel(
             }
             is TxtTocRulePreviewIntent.ShowChapterList -> {
                 _uiState.update { it.copy(activeSheet = TxtTocRulePreviewSheet.ChapterList(intent.item)) }
+                // 样本估算的规则点开时才全扫这一条，校准为精确章节数/列表
+                val currentBook = book
+                if (intent.item.isEstimate && currentBook != null) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        val exact = computePreview(currentBook, intent.item.rule)
+                        _uiState.update { state ->
+                            state.copy(
+                                rules = state.rules.map { existing ->
+                                    if (existing.rule.id == exact.rule.id) exact else existing
+                                }.toImmutableList(),
+                                activeSheet = (state.activeSheet as? TxtTocRulePreviewSheet.ChapterList)
+                                    ?.takeIf { it.item.rule.id == exact.rule.id }
+                                    ?.let { TxtTocRulePreviewSheet.ChapterList(exact) }
+                                    ?: state.activeSheet,
+                            )
+                        }
+                    }
+                }
             }
             is TxtTocRulePreviewIntent.DismissSheet -> {
                 _uiState.update { it.copy(activeSheet = null) }
@@ -128,10 +151,18 @@ class TxtTocRulePreviewViewModel(
     private fun computeChaptersLazy(book: Book, rules: List<TxtTocRule>) {
         lazyComputeJob?.cancel()
         lazyComputeJob = viewModelScope.launch(Dispatchers.IO) {
-            // 逐条回填：每条规则扫完整本才出数，全部算完再刷新会让页面长时间全是转圈
+            // 只读一次样本（文件开头一块）给全部规则估算章节数：此前每条规则都
+            // 重读+重解码+全扫整本，27 条规则 × 大书 = 数十秒起步（病态规则单条
+            // 就能扫十几秒），页面长时间转圈且 IO 线程被占满。精确数在用户点开
+            // 某条规则的章节列表时才全扫那一条（见 ShowChapterList）。
+            val sample = readSample(book)
             for (tocRule in rules) {
                 ensureActive()
-                val item = computePreview(book, tocRule)
+                val item = if (sample == null) {
+                    TocRulePreviewItem(rule = tocRule, totalCount = 0)
+                } else {
+                    estimatePreview(tocRule, sample)
+                }
                 _uiState.update { state ->
                     state.copy(
                         rules = state.rules.map { existing ->
@@ -141,6 +172,83 @@ class TxtTocRulePreviewViewModel(
                 }
             }
         }
+    }
+
+    private class BookSample(
+        val text: String,
+        /** 样本覆盖的字节数（估算分母）。 */
+        val sampleBytes: Long,
+        /** 文件总字节数；<= sampleBytes 时样本即整本，计数精确。 */
+        val fileBytes: Long,
+    )
+
+    private fun readSample(book: Book): BookSample? {
+        val charset = book.fileCharset()
+        return runCatching {
+            val fileBytes = runCatching {
+                FileDoc.fromUri(book.bookUrl.parseToUri(), false).size
+            }.getOrDefault(0L)
+            LocalBook.getBookInputStream(book).use { raw ->
+                val bis = BufferedInputStream(raw, 256 * 1024)
+                val buffer = ByteArray(SAMPLE_BYTES)
+                var read = 0
+                while (read < SAMPLE_BYTES) {
+                    val n = bis.read(buffer, read, SAMPLE_BYTES - read)
+                    if (n <= 0) break
+                    read += n
+                }
+                if (read <= 0) return@use null
+                // 截到最后一个换行，避免样本尾部半行/半字影响匹配
+                var end = read
+                if (read == SAMPLE_BYTES) {
+                    for (i in read - 1 downTo (read - 4096).coerceAtLeast(0)) {
+                        if (buffer[i] == 0x0a.toByte()) {
+                            end = i
+                            break
+                        }
+                    }
+                }
+                BookSample(
+                    text = String(buffer, 0, end, charset),
+                    sampleBytes = end.toLong(),
+                    fileBytes = if (fileBytes > 0) fileBytes else end.toLong(),
+                )
+            }
+        }.getOrNull()
+    }
+
+    private fun estimatePreview(tocRule: TxtTocRule, sample: BookSample): TocRulePreviewItem {
+        val pattern = try {
+            Regex(tocRule.chapterRule, RegexOption.MULTILINE)
+        } catch (e: PatternSyntaxException) {
+            return TocRulePreviewItem(rule = tocRule, totalCount = 0)
+        }
+        val chapters = mutableListOf<String>()
+        var count = 0
+        val guarded = DeadlineCharSequence(
+            sample.text, System.currentTimeMillis() + SAMPLE_RULE_DEADLINE_MS,
+        )
+        try {
+            for (m in pattern.findAll(guarded)) {
+                count++
+                if (chapters.size < 500) chapters.add(m.value)
+            }
+        } catch (e: RegexTimeoutException) {
+            // 病态规则熔断：用已数到的部分估算，不让它拖住整个页面
+        }
+        val isEstimate = sample.fileBytes > sample.sampleBytes
+        val total = if (isEstimate && sample.sampleBytes > 0) {
+            (count.toDouble() * sample.fileBytes / sample.sampleBytes).toInt()
+        } else {
+            count
+        }
+        return TocRulePreviewItem(
+            rule = tocRule,
+            chapterCount = chapters.size,
+            totalCount = total,
+            isEstimate = isEstimate,
+            chapters = chapters.toImmutableList(),
+        )
     }
 
     private suspend fun computePreview(book: Book?, tocRule: TxtTocRule): TocRulePreviewItem {
@@ -192,7 +300,8 @@ class TxtTocRulePreviewViewModel(
         val index = currentRules.indexOfFirst { it.rule.id == updatedRule.id }
         val book = this.book
         if (index >= 0 && book != null) {
-            val refreshed = computePreview(book, updatedRule)
+            val refreshed = readSample(book)?.let { estimatePreview(updatedRule, it) }
+                ?: TocRulePreviewItem(rule = updatedRule, totalCount = 0)
             currentRules[index] = refreshed
             _uiState.update {
                 it.copy(
@@ -229,6 +338,13 @@ class TxtTocRulePreviewViewModel(
         return rules.filter { it.chapterRule.isNotBlank() }.sortedBy { it.serialNumber }
     }
 
+    private companion object {
+        /** 规则预览样本大小：足够估算章节密度，又不让 27 条规则全扫大书。 */
+        const val SAMPLE_BYTES = 512 * 1024
+        /** 单条规则在样本上的匹配熔断（病态规则直接放弃精确计数）。 */
+        const val SAMPLE_RULE_DEADLINE_MS = 600L
+    }
+
     private suspend fun analyzeWithPattern(book: Book, pattern: Regex): Pair<List<String>, Int> {
         val chapters = mutableListOf<String>()
         var totalCount = 0
@@ -237,7 +353,7 @@ class TxtTocRulePreviewViewModel(
         val bufferSize = 512000
 
         runCatching {
-            LocalBook.getBookInputStream(book).use { bis ->
+            BufferedInputStream(LocalBook.getBookInputStream(book), 256 * 1024).use { bis ->
                 val buffer = ByteArray(bufferSize)
                 var bufferStart = 3
                 bis.read(buffer, 0, 3)

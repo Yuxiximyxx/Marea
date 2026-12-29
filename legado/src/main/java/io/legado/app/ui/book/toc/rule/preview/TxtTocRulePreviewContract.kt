@@ -34,6 +34,8 @@ data class TocRulePreviewItem(
     val rule: TxtTocRule,
     val chapterCount: Int = 0,
     val totalCount: Int = 0,
+    /** totalCount 是否为样本估算值（大书只扫样本，点开章节列表才全扫校准）。 */
+    val isEstimate: Boolean = false,
     val chapters: ImmutableList<String> = persistentListOf(),
 )
 

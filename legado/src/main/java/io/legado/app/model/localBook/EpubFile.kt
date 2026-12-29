@@ -92,9 +92,13 @@ class EpubFile(var book: Book) {
         get() {
             if (field == null || fileDescriptor == null) {
                 field = epubBook?.contents
+                contentsIndex = null
             }
             return field
         }
+
+    /** href -> contents 下标，避免每章从头线性扫全部资源找起始文件。 */
+    private var contentsIndex: Map<String, Int>? = null
 
     init {
         upBookCover(true)
@@ -133,7 +137,12 @@ class EpubFile(var book: Book) {
         val includeNextChapterResource = !endFragmentId.isNullOrBlank()
         /*一些书籍依靠href索引的resource会包含多个章节，需要依靠fragmentId来截取到当前章节的内容*/
         /*注:这里较大增加了内容加载的时间，所以首次获取内容后可存储到本地cache，减少重复加载*/
-        for (res in contents) {
+        val index = contentsIndex ?: contents
+            .mapIndexed { i, res -> res.href to i }
+            .toMap()
+            .also { contentsIndex = it }
+        val startIndex = index[currentChapterFirstResourceHref] ?: 0
+        for (res in contents.subList(startIndex, contents.size)) {
             if (!findChapterFirstSource) {
                 if (currentChapterFirstResourceHref != res.href) continue
                 findChapterFirstSource = true

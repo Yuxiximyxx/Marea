@@ -72,7 +72,7 @@ private fun selectOnSample(
 }
 
 /** 带截止时间的 CharSequence：正则引擎逐字读取时定期检查，超时抛错熔断。 */
-private class DeadlineCharSequence(
+internal class DeadlineCharSequence(
     private val delegate: CharSequence,
     private val deadlineMs: Long,
 ) : CharSequence {
