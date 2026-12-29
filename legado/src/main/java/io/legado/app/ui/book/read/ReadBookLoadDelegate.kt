@@ -236,8 +236,13 @@ class ReadBookLoadDelegate(
     private suspend fun loadChapterListAwait(book: Book): Boolean {
         if (book.isLocal) {
             kotlin.runCatching {
+                // 缓存命中时目录已在 DB 里，不要每次打开都删光重插全部章节
+                // （大书几千章，每次打开都是一轮全表写）。
+                val cached = LocalBook.hasCachedChapterList(book)
                 LocalBook.getChapterList(book).let {
-                    bookRepository.replaceChaptersAndUpdateBook(book, it)
+                    if (!cached) {
+                        bookRepository.replaceChaptersAndUpdateBook(book, it)
+                    }
                     ReadBook.onChapterListUpdated(book)
                 }
                 return true

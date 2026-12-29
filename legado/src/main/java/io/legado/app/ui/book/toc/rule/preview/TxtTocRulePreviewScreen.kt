@@ -393,7 +393,11 @@ private fun RulePreviewCard(
                     )
                 } else {
                     AppText(
-                        text = stringResource(R.string.chapter_count_format, item.totalCount),
+                        text = stringResource(
+                            if (item.isEstimate) R.string.chapter_count_estimate_format
+                            else R.string.chapter_count_format,
+                            item.totalCount,
+                        ),
                         style = LegadoTheme.typography.labelSmall,
                         color = LegadoTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -468,7 +472,8 @@ private fun RulePreviewListItem(
                 } else {
                     AppText(
                         text = stringResource(
-                            R.string.chapter_count_format,
+                            if (item.isEstimate) R.string.chapter_count_estimate_format
+                            else R.string.chapter_count_format,
                             item.totalCount
                         ),
                         style = LegadoTheme.typography.labelSmall,
@@ -491,7 +496,11 @@ private fun ChapterListSheetContent(
             .padding(16.dp),
     ) {
         AppText(
-            text = stringResource(R.string.chapter_count_format, item.totalCount),
+            text = stringResource(
+                            if (item.isEstimate) R.string.chapter_count_estimate_format
+                            else R.string.chapter_count_format,
+                            item.totalCount,
+                        ),
             style = LegadoTheme.typography.bodyMedium,
             color = LegadoTheme.colorScheme.onSurfaceVariant,
         )

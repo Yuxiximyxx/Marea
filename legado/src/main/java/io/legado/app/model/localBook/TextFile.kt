@@ -17,7 +17,11 @@ import io.legado.app.utils.Utf8BomUtils
 import io.legado.app.utils.FileDoc
 import io.legado.app.utils.parseToUri
 import org.koin.core.context.GlobalContext
+import java.io.BufferedInputStream
 import java.io.FileNotFoundException
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CharsetEncoder
 import java.nio.charset.Charset
 import java.util.regex.PatternSyntaxException
 import kotlin.math.min
@@ -30,6 +34,7 @@ class TextFile(private var book: Book) {
     companion object {
         private val padRegex = "^[\\n\\s]+".toRegex()
         private const val txtBufferSize = 4 * 1024 * 1024
+        private const val SAMPLE_BYTES = 512 * 1024
         private var textFile: TextFile? = null
 
         @Synchronized
@@ -90,11 +95,14 @@ class TextFile(private var book: Book) {
                 val length = bis.read(buffer)
                 if (length == -1) throw EmptyFileException("Unexpected Empty Txt File")
                 if (book.charset.isNullOrBlank() || modified) {
-                    book.charset = EncodingDetect.getEncode(buffer.copyOf(length))
+                    // 编码探测/规则匹配只看开头样本，不必拷贝+解码整块 2MB
+                    book.charset = EncodingDetect.getEncode(
+                        buffer.copyOf(min(length, SAMPLE_BYTES))
+                    )
                 }
                 charset = book.fileCharset()
                 if (book.tocUrl.isBlank() || modified) {
-                    val blockContent = String(buffer, 0, length, charset)
+                    val blockContent = String(buffer, 0, min(length, SAMPLE_BYTES), charset)
                     book.tocUrl = getTocRule(blockContent)?.chapterRule ?: ""
                 }
             }
@@ -178,7 +186,10 @@ class TextFile(private var book: Book) {
         }
         val toc = arrayListOf<BookChapter>()
         var bookWordCount = 0
-        LocalBook.getBookInputStream(book).use { bis ->
+        val splitLongChapter = book.getSplitLongChapter()
+        val encoder = charset.newEncoder()
+        val encodeBuffer = ByteBuffer.allocate(64 * 1024)
+        BufferedInputStream(LocalBook.getBookInputStream(book), 256 * 1024).use { bis ->
             var blockContent: String
             //加载章节
             var curOffset: Long = 0
@@ -216,11 +227,15 @@ class TextFile(private var book: Book) {
                 //进行正则匹配
                 for (m in pattern.findAll(blockContent)) { //获取匹配到的字符在字符串中的起始位置
                     val chapterStart = m.range.first
-                    //获取章节内容
-                    val chapterContent = blockContent.substring(seekPos, chapterStart)
-                    val chapterLength = chapterContent.toByteArray(charset).size.toLong()
+                    // 章节内容只用区间 [seekPos, chapterStart) 表示：此前逐章
+                    // substring 拷贝整章再 toByteArray 编码一遍数长度，大书等于
+                    // 把全书额外拷贝+编码一轮，GC 压力翻倍。
+                    val chapterCharLength = chapterStart - seekPos
+                    val chapterLength = encodedByteLength(
+                        blockContent, seekPos, chapterStart, encoder, encodeBuffer
+                    ).toLong()
                     val lastStart = toc.lastOrNull()?.start ?: curOffset
-                    if (book.getSplitLongChapter() && curOffset + chapterLength - lastStart > maxLengthWithToc) {
+                    if (splitLongChapter && curOffset + chapterLength - lastStart > maxLengthWithToc) {
                         // 章节太长：整段（含标题行）交给子章，并把原章从目录里去掉。
                         // 不能保留 end == start 的空壳原章——读它既拿不到正文（会被当成“无内容”），
                         // 又把标题行排除在所有子章之外；整本书只识别出一章时，这个空壳正好是第 0 章，
@@ -251,19 +266,17 @@ class TextFile(private var book: Book) {
                          */
                         if (toc.isEmpty()) { //如果当前没有章节，那么就是序章
                             //加入简介
-                            if (chapterContent.isNotBlank()) {
+                            if (!isBlankRange(blockContent, seekPos, chapterStart)) {
                                 val qyChapter = BookChapter()
                                 qyChapter.title = "前言"
                                 qyChapter.start = curOffset
                                 qyChapter.end = curOffset + chapterLength
                                 qyChapter.wordCount =
-                                    StringUtils.wordCountFormat(chapterContent.length)
+                                    StringUtils.wordCountFormat(chapterCharLength)
                                 toc.add(qyChapter)
-                                book.intro = if (chapterContent.length <= 500) {
-                                    chapterContent
-                                } else {
-                                    chapterContent.substring(0, 500)
-                                }
+                                book.intro = blockContent.substring(
+                                    seekPos, min(chapterStart, seekPos + 500)
+                                )
                             }
                             //创建当前章节
                             val curChapter = BookChapter()
@@ -276,13 +289,13 @@ class TextFile(private var book: Book) {
                             val lastChapter = toc.last()
                             if (volumePattern == null) {
                                 lastChapter.isVolume =
-                                    isBlankAfterTitle(chapterContent, lastChapter.title)
+                                    isBlankAfterTitle(blockContent, seekPos, chapterStart, lastChapter.title)
                             } else {
                                 lastChapter.isVolume = volumePattern.containsMatchIn(lastChapter.title)
                             }
                             //将当前段落添加上一章去
                             lastChapter.end = lastChapter.end!! + chapterLength
-                            lastChapterWordCount += chapterContent.length
+                            lastChapterWordCount += chapterCharLength
                             lastChapter.wordCount =
                                 StringUtils.wordCountFormat(lastChapterWordCount)
                             //创建当前章节
@@ -292,7 +305,7 @@ class TextFile(private var book: Book) {
                             curChapter.end = curChapter.start
                             toc.add(curChapter)
                         }
-                        bookWordCount += chapterContent.length
+                        bookWordCount += chapterCharLength
                         lastChapterWordCount = 0
                     } else {
                         if (toc.isNotEmpty()) { //获取章节内容
@@ -300,14 +313,14 @@ class TextFile(private var book: Book) {
                             val lastChapter = toc.last()
                             if (volumePattern == null) {
                                 lastChapter.isVolume =
-                                    isBlankAfterTitle(chapterContent, lastChapter.title)
+                                    isBlankAfterTitle(blockContent, seekPos, chapterStart, lastChapter.title)
                             } else {
                                 lastChapter.isVolume = volumePattern.containsMatchIn(lastChapter.title)
                             }
                             lastChapter.end =
                                 lastChapter.start!! + chapterLength
                             lastChapter.wordCount =
-                                StringUtils.wordCountFormat(chapterContent.length)
+                                StringUtils.wordCountFormat(chapterCharLength)
                             //创建当前章节
                             val curChapter = BookChapter()
                             curChapter.title = m.value
@@ -320,14 +333,14 @@ class TextFile(private var book: Book) {
                             curChapter.start = curOffset
                             curChapter.end = curOffset
                             curChapter.wordCount =
-                                StringUtils.wordCountFormat(chapterContent.length)
+                                StringUtils.wordCountFormat(chapterCharLength)
                             toc.add(curChapter)
                         }
-                        bookWordCount += chapterContent.length
+                        bookWordCount += chapterCharLength
                         lastChapterWordCount = 0
                     }
                     //设置指针偏移
-                    seekPos += chapterContent.length
+                    seekPos += chapterCharLength
                 }
                 val wordCount = blockContent.length - seekPos
                 bookWordCount += wordCount
@@ -346,7 +359,7 @@ class TextFile(private var book: Book) {
                     chapter.isVolume = volumePattern.containsMatchIn(chapter.title)
                 }
                 //章节字数太多进行拆分
-                if (book.getSplitLongChapter() && chapter.end!! - chapter.start!! > maxLengthWithToc) {
+                if (splitLongChapter && chapter.end!! - chapter.start!! > maxLengthWithToc) {
                     // 同上：整段（含标题行）交给子章，不留零长度空壳原章
                     val start = chapter.start!!
                     val end = chapter.end!!
@@ -376,7 +389,7 @@ class TextFile(private var book: Book) {
         val maxByteLengthWithNoToc = maxLengthWithNoTocBytes(
             charset, readSettingsGateway.currentSettings.maxLengthWithNoToc
         )
-        LocalBook.getBookInputStream(book).use { bis ->
+        BufferedInputStream(LocalBook.getBookInputStream(book), 256 * 1024).use { bis ->
             //block的个数
             var blockPos = 0
             //加载章节
@@ -485,14 +498,69 @@ class TextFile(private var book: Book) {
         return chars * bytesPerChar
     }
 
-    /** 章节内容去掉标题后是否全空白（不做 substring 拷贝，大书逐章调用）。 */
-    private fun isBlankAfterTitle(content: String, title: String): Boolean {
-        val idx = content.indexOf(title)
-        val from = if (idx >= 0) idx + title.length else 0
-        for (i in from until content.length) {
+    /** 章节内容去掉标题后是否全空白（区间版，不做 substring 拷贝，大书逐章调用）。 */
+    private fun isBlankAfterTitle(content: String, from: Int, to: Int, title: String): Boolean {
+        val idx = content.indexOf(title, from)
+        val start = if (idx >= 0 && idx + title.length <= to) idx + title.length else from
+        for (i in start until to) {
             if (!content[i].isWhitespace()) return false
         }
         return true
+    }
+
+    private fun isBlankRange(content: String, from: Int, to: Int): Boolean {
+        for (i in from until to) {
+            if (!content[i].isWhitespace()) return false
+        }
+        return true
+    }
+
+    /**
+     * 区间 [from, to) 按 [charset] 编码后的字节数，不分配整章拷贝。
+     * 与 String.toByteArray(charset).size 等价（非法序列同样按替换符计）。
+     */
+    private fun encodedByteLength(
+        content: String,
+        from: Int,
+        to: Int,
+        encoder: CharsetEncoder,
+        buffer: ByteBuffer,
+    ): Int {
+        if (from >= to) return 0
+        if (charset.name().equals("UTF-8", ignoreCase = true)) {
+            var bytes = 0
+            var i = from
+            while (i < to) {
+                val c = content[i]
+                bytes += when {
+                    c.code < 0x80 -> 1
+                    c.code < 0x800 -> 2
+                    c.isHighSurrogate() && i + 1 < to && content[i + 1].isLowSurrogate() -> {
+                        i++
+                        4
+                    }
+                    else -> 3
+                }
+                i++
+            }
+            return bytes
+        }
+        encoder.reset()
+        val input = CharBuffer.wrap(content, from, to)
+        var bytes = 0
+        while (true) {
+            buffer.clear()
+            val result = encoder.encode(input, buffer, true)
+            bytes += buffer.position()
+            if (result.isUnderflow) break
+        }
+        while (true) {
+            buffer.clear()
+            val result = encoder.flush(buffer)
+            bytes += buffer.position()
+            if (result.isUnderflow) break
+        }
+        return bytes
     }
 
     /**

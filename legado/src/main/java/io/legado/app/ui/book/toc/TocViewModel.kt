@@ -26,6 +26,7 @@ import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isLocal
+import io.legado.app.help.book.isLocalModified
 import io.legado.app.help.book.isMobi
 import io.legado.app.help.bookmark.BookmarkExporter
 import io.legado.app.help.readaloud.cast.CastAssignmentStore
@@ -708,7 +709,9 @@ class TocViewModel(
     fun updateToc() = execute {
         val book = bookState.value ?: return@execute
         if (book.isLocal) {
-            if (book.isEpub) {
+            if (book.isEpub && book.isLocalModified()) {
+                // 文件没变就别清图片缓存+丢弃已解析的 epub：更新目录会变成
+                // 删几千个缓存文件再整本重新解析，大 epub 必卡。
                 BookHelp.clearCache(book)
                 EpubFile.clear()
             }

@@ -134,6 +134,12 @@ object LocalBook {
      * 不重读整本、不重跑目录规则（此前每次进详情/目录都全量重匹配，大书必卡）。
      * 只有显式「更新目录」/改规则时传 [forceRefresh] 才重新解析。
      */
+    /** 目录是否已落库且文件未修改（[getChapterList] 会直接回缓存，不重解析）。 */
+    fun hasCachedChapterList(book: Book): Boolean {
+        return !book.isLocalModified() &&
+            appDb.bookChapterDao.getChapterList(book.bookUrl).isNotEmpty()
+    }
+
     @Throws(TocEmptyException::class)
     fun getChapterList(book: Book, forceRefresh: Boolean = false): ArrayList<BookChapter> {
         if (!forceRefresh && !book.isLocalModified()) {
