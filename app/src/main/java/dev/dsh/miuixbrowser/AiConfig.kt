@@ -18,6 +18,7 @@ object AiConfig {
     data class Provider(val id: String, val name: String, val baseUrl: String)
 
     val PROVIDERS = listOf(
+        Provider("tokenhub", "腾讯 TokenHub", "https://tokenhub.tencentmaas.com/v1"),
         Provider("deepseek", "DeepSeek", "https://api.deepseek.com/v1"),
         Provider("openai", "OpenAI", "https://api.openai.com/v1"),
         Provider("qwen", "通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1"),

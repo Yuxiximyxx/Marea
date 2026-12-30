@@ -2,6 +2,13 @@
 
 发版时在对应版本下追加条目；GitHub Release 正文读取本文件该版本小节。
 
+## [1.11.0] - 2026-12-30
+
+### AI 配置新增腾讯 TokenHub
+
+- 设置「AI 配置」服务商列表新增「腾讯 TokenHub」（OpenAI 兼容，https://tokenhub.tencentmaas.com/v1），排在首位。选它后填入 TokenHub API Key（控制台「平台管理 → API Key 管理」创建），自动拉 /models 模型列表点选。
+- 推荐模型：kimi-k3.1-pro、glm-5.4（长上下文适合阅读问答/摘要）；新人免费包每个模型 100 万 Tokens，后付费未开，免费额度用完自动停、不会扣费。
+
 ## [1.10.0] - 2026-12-16
 
 ### AI 配置改选择式
