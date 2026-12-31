@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
-import io.legado.app.data.appDb
+import io.legado.app.help.MareaReplaceRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -202,15 +202,15 @@ class EpubReaderActivity : ComponentActivity() {
         lifecycleScope.launch {
             val json = withContext(Dispatchers.IO) {
                 runCatching {
-                    val rules = appDb.replaceRuleDao
-                        .findEnabledByContentScope(title, bookUri?.toString().orEmpty())
+                    val rules = MareaReplaceRules
+                        .enabledContentRules(title, bookUri?.toString().orEmpty())
                     JSONArray().apply {
                         rules.forEach { rule ->
                             put(
                                 JSONObject()
-                                    .put("pattern", rule.pattern)
-                                    .put("replacement", rule.replacement)
-                                    .put("isRegex", rule.isRegex),
+                                    .put("pattern", rule[0])
+                                    .put("replacement", rule[1])
+                                    .put("isRegex", rule[2]),
                             )
                         }
                     }.toString()
