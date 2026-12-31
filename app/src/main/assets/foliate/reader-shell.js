@@ -24,24 +24,30 @@ const css = () => `
         color-scheme: ${dark ? 'dark' : 'light'};
         font-size: ${fontSize}px !important;
     }
-    html, body {
+    html:is(#_#_, html), body:is(#_#_, body) {
         background: ${readerStyle.background} !important;
         background-color: ${readerStyle.background} !important;
         color: ${readerStyle.foreground} !important;
+        -webkit-text-fill-color: currentColor !important;
     }
-    body, body *:not(a):not(a *):not(svg):not(svg *) {
+    body:is(#_#_, body) :is(#_#_, *):not(a):not(a *):not(svg):not(svg *) {
         color: ${readerStyle.foreground} !important;
+        -webkit-text-fill-color: currentColor !important;
         background-color: transparent !important;
     }
     body {
         font-family: sans-serif;
         line-height: ${readerStyle.lineHeight} !important;
     }
-    h1, h2, h3, h4, h5, h6 {
+    h1:is(#_#_, h1), h2:is(#_#_, h2), h3:is(#_#_, h3),
+    h4:is(#_#_, h4), h5:is(#_#_, h5), h6:is(#_#_, h6) {
         color: ${readerStyle.foreground} !important;
         line-height: 1.35 !important;
     }
-    a, a * { color: ${dark ? '#8ab4f8' : '#834e00'} !important; }
+    a:is(#_#_, a), a:is(#_#_, a) :is(#_#_, *) {
+        color: ${dark ? '#8ab4f8' : '#834e00'} !important;
+        -webkit-text-fill-color: currentColor !important;
+    }
     p, li, blockquote, dd {
         line-height: ${readerStyle.lineHeight} !important;
         text-align: justify;
@@ -51,8 +57,27 @@ const css = () => `
     pre { white-space: pre-wrap !important; }
 `
 
+const stripInlineColors = doc => {
+    if (!doc?.body) return
+    const clear = el => {
+        const s = el?.style
+        if (!s?.length) return
+        s.removeProperty('color')
+        s.removeProperty('-webkit-text-fill-color')
+        s.removeProperty('background')
+        s.removeProperty('background-color')
+    }
+    clear(doc.documentElement)
+    clear(doc.body)
+    for (const el of doc.body.querySelectorAll('[style]')) {
+        if (el.closest('svg')) continue
+        clear(el)
+    }
+}
+
 const applyStyle = () => {
     document.body.classList.toggle('dark', dark)
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
     document.documentElement.style.background = readerStyle.background
     document.body.style.background = readerStyle.background
     try { view?.renderer?.setStyles?.(css()) } catch (e) { /* fixed-layout has no setStyles */ }
@@ -167,7 +192,20 @@ async function open(name, cfi, initialFraction) {
             sawLoad = true
             const doc = e.detail?.doc
             if (!doc) return
+            try { stripInlineColors(doc) } catch (err) { /* keep reading */ }
             try { purifyDoc(doc) } catch (err) { /* 单章净化失败不挡阅读 */ }
+            try {
+                const fr = doc.defaultView?.frameElement?.getBoundingClientRect?.()
+                const cs = doc.defaultView?.getComputedStyle?.(doc.body)
+                console.log('[marea-load]', JSON.stringify({
+                    url: doc.URL,
+                    textLen: doc.body?.innerText?.trim?.().length ?? 0,
+                    vp: [window.innerWidth, window.innerHeight],
+                    frame: fr ? [Math.round(fr.width), Math.round(fr.height)] : null,
+                    color: cs?.color,
+                    bg: cs?.backgroundColor,
+                }))
+            } catch (err) { /* diag only */ }
             doc.addEventListener('click', ev => {
                 if (ev.target?.closest?.('a[href]')) return
                 // Translate iframe-local clientX into outer viewport X so

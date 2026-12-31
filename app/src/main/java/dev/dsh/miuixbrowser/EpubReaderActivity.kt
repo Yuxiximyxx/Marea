@@ -516,11 +516,18 @@ class EpubReaderActivity : ComponentActivity() {
             }
             .build()
         return WebView(context).apply {
+            layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            )
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            // 壳页自行按 Legado 配色注入前景/背景色，禁掉系统/OEM 网页强制反色
+            // 避免深色模式下浅色正文被二次反色成黑底黑字。
+            runCatching { settings.isAlgorithmicDarkeningAllowed = false }
             addJavascriptInterface(Bridge(), "AndroidEpub")
             webChromeClient = object : android.webkit.WebChromeClient() {
                 override fun onConsoleMessage(
@@ -537,9 +544,16 @@ class EpubReaderActivity : ComponentActivity() {
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: WebResourceRequest,
-                ): WebResourceResponse {
-                    // 只放行 appassets 本域，其余一律断网（书内远程资源不加载）
+                ): WebResourceResponse? {
+                    // 内部伪协议（about:srcdoc / blob: / data:）交还 WebView 原生处理，
+                    // 避免不同厂商 WebView 在拦截回调里收到伪协议时误回 403 导致正文空白。
+                    val scheme = request.url.scheme?.lowercase()
+                    if (scheme == "about" || scheme == "blob" || scheme == "data") {
+                        return null
+                    }
+                    // 其余只放行 appassets 本域，外网一律断网（书内远程资源不加载）
                     assetLoader.shouldInterceptRequest(request.url)?.let { return it }
+                    Diag.log("epub-reader blocked url: ${request.url}")
                     return WebResourceResponse(
                         "text/plain", "utf-8", 403, "Blocked",
                         emptyMap(), ByteArrayInputStream(ByteArray(0)),

@@ -703,6 +703,13 @@ class Resources {
     }
 }
 
+// Marea patch: expand XHTML self-closing non-void HTML tags before HTML5
+// parsing so fallback from malformed XHTML (e.g. EPUB3 with &nbsp;) or
+// text/html chapters with <title/>/<style/>/<script/> never swallows <body>.
+const SELF_CLOSING_HTML_RE = /<(title|style|script|textarea|xmp|iframe|noembed|noframes|noscript|div|span|p|a|h[1-6]|section|article|header|footer|nav|main|aside|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|blockquote|pre|code|em|strong|b|i|u|s|sub|sup|small|label|button|select|option|figure|figcaption|ruby|rt|rp|mark|abbr|cite|q|caption|colgroup)(\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/>/gi
+const expandSelfClosingHtml = str =>
+    str.replace(SELF_CLOSING_HTML_RE, (_, tag, attrs = '') => `<${tag}${attrs}></${tag}>`)
+
 class Loader {
     #cache = new Map()
     #children = new Map()
@@ -812,13 +819,19 @@ class Loader {
 
         // parse and replace in HTML
         if ([MIME.XHTML, MIME.HTML, MIME.SVG].includes(mediaType)) {
-            let doc = new DOMParser().parseFromString(str, mediaType)
+            let doc = new DOMParser().parseFromString(
+                mediaType === MIME.HTML
+                    ? expandSelfClosingHtml(str.replace(/^\s*<\?xml[^>]*\?>\s*/i, ''))
+                    : str,
+                mediaType)
             // change to HTML if it's not valid XHTML
             if (mediaType === MIME.XHTML && (doc.querySelector('parsererror')
             || !doc.documentElement?.namespaceURI)) {
                 console.warn(doc.querySelector('parsererror')?.innerText ?? 'Invalid XHTML')
                 item.mediaType = MIME.HTML
-                doc = new DOMParser().parseFromString(str, item.mediaType)
+                doc = new DOMParser().parseFromString(
+                    expandSelfClosingHtml(str.replace(/^\s*<\?xml[^>]*\?>\s*/i, '')),
+                    item.mediaType)
             }
             // replace hrefs in XML processing instructions
             // this is mainly for SVGs that use xml-stylesheet
@@ -859,7 +872,9 @@ class Loader {
                 el.setAttribute('style',
                     await this.replaceCSS(el.getAttribute('style'), href, parents))
             // TODO: replace inline scripts? probably not worth the trouble
-            const result = new XMLSerializer().serializeToString(doc)
+            const result = item.mediaType === MIME.HTML && doc.documentElement
+                ? '<!doctype html>\n' + doc.documentElement.outerHTML
+                : new XMLSerializer().serializeToString(doc)
             return this.createURL(href, result, item.mediaType, parent)
         }
 
@@ -1037,7 +1052,18 @@ ${doc.querySelector('parsererror').innerText}`)
     }
     async loadDocument(item) {
         const str = await this.loadText(item.href)
-        return this.parser.parseFromString(str, item.mediaType)
+        let doc = this.parser.parseFromString(
+            item.mediaType === MIME.HTML
+                ? expandSelfClosingHtml(str.replace(/^\s*<\?xml[^>]*\?>\s*/i, ''))
+                : str,
+            item.mediaType)
+        if (item.mediaType === MIME.XHTML && (doc.querySelector('parsererror')
+        || !doc.documentElement?.namespaceURI)) {
+            doc = this.parser.parseFromString(
+                expandSelfClosingHtml(str.replace(/^\s*<\?xml[^>]*\?>\s*/i, '')),
+                MIME.HTML)
+        }
+        return doc
     }
     getMediaOverlay() {
         return new MediaOverlay(this, this.#loadXML.bind(this))

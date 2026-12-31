@@ -214,17 +214,22 @@ const setStylesImportant = (el, styles) => {
 // via DOMParser -> HTMLDocument -> outerHTML so non-void tags serialize
 // with explicit closing tags, and always prepend <!doctype html> for
 // standards mode.
+const SELF_CLOSING_HTML_RE = /<(title|style|script|textarea|xmp|iframe|noembed|noframes|noscript|div|span|p|a|h[1-6]|section|article|header|footer|nav|main|aside|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|blockquote|pre|code|em|strong|b|i|u|s|sub|sup|small|label|button|select|option|figure|figcaption|ruby|rt|rp|mark|abbr|cite|q|caption|colgroup)(\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/>/gi
+const expandSelfClosingHtml = str =>
+    str.replace(SELF_CLOSING_HTML_RE, (_, tag, attrs = '') => `<${tag}${attrs}></${tag}>`)
+
 const toHtmlSrcdoc = text => {
     const trimmed = text.trimStart()
     const looksXml = trimmed.startsWith('<?xml')
         || /xmlns\s*=\s*["']http:\/\/www\.w3\.org\/1999\/xhtml["']/i.test(trimmed.slice(0, 1024))
     if (!looksXml) {
-        return /^<!doctype\s/i.test(trimmed) ? text : `<!doctype html>\n${text}`
+        const expanded = expandSelfClosingHtml(text)
+        return /^<!doctype\s/i.test(trimmed) ? expanded : `<!doctype html>\n${expanded}`
     }
     try {
         const xdoc = new DOMParser().parseFromString(text, 'application/xhtml+xml')
         if (xdoc.querySelector('parsererror') || !xdoc.documentElement) {
-            return `<!doctype html>\n${text.replace(/^<\?xml[^>]*\?>\s*/i, '')}`
+            return `<!doctype html>\n${expandSelfClosingHtml(text.replace(/^\s*<\?xml[^>]*\?>\s*/i, ''))}`
         }
         if (xdoc.documentElement.localName === 'svg') {
             const svg = new XMLSerializer().serializeToString(xdoc.documentElement)
@@ -255,7 +260,7 @@ const toHtmlSrcdoc = text => {
         }
         return '<!doctype html>\n' + hdoc.documentElement.outerHTML
     } catch (e) {
-        return `<!doctype html>\n${text.replace(/^<\?xml[^>]*\?>\s*/i, '')}`
+        return `<!doctype html>\n${expandSelfClosingHtml(text.replace(/^\s*<\?xml[^>]*\?>\s*/i, ''))}`
     }
 }
 
@@ -316,11 +321,18 @@ class View {
             try { srcdoc = toHtmlSrcdoc(await (await fetch(src)).text()) } catch (e) { /* fall back to src */ }
         }
         return new Promise((resolve, reject) => {
-            const timer = setTimeout(() =>
-                reject(new Error('section load timeout')), 15000)
-            this.#iframe.addEventListener('load', () => {
-                clearTimeout(timer)
+            const timer = setTimeout(() => {
+                this.#iframe.removeEventListener('load', onLoad)
+                reject(new Error('section load timeout'))
+            }, 15000)
+            const initialDoc = this.document
+            const onLoad = () => {
                 const doc = this.document
+                // Guard against queued initial about:blank load event firing
+                // after async fetch(src) before srcdoc commits.
+                if (srcdoc != null && (doc === initialDoc || doc?.URL === 'about:blank')) return
+                this.#iframe.removeEventListener('load', onLoad)
+                clearTimeout(timer)
                 afterLoad?.(doc)
 
                 // it needs to be visible for Firefox to get computed style
@@ -344,7 +356,8 @@ class View {
                 doc.fonts.ready.then(() => this.expand())
 
                 resolve()
-            }, { once: true })
+            }
+            this.#iframe.addEventListener('load', onLoad)
             if (srcdoc != null) this.#iframe.srcdoc = srcdoc
             else this.#iframe.src = src
         })
@@ -400,6 +413,9 @@ class View {
         setStylesImportant(doc.body, {
             'max-height': 'none',
             'max-width': 'none',
+            'height': 'auto',
+            'width': 'auto',
+            'overflow': 'visible',
             'margin': '0',
         })
         this.setImageSize()
@@ -553,18 +569,18 @@ export class Paginator extends HTMLElement {
                 minmax(var(--_margin), 1fr)
                 minmax(0, var(--_max-height))
                 minmax(var(--_margin), 1fr);
-            &.vertical {
+        }
+        #top.vertical {
+            --_max-column-count-spread: var(--_max-column-count-portrait);
+            --_max-width: var(--_max-block-size);
+            --_max-height: calc(var(--_max-inline-size) * var(--_max-column-count-spread));
+        }
+        @container (orientation: portrait) {
+            #top {
                 --_max-column-count-spread: var(--_max-column-count-portrait);
-                --_max-width: var(--_max-block-size);
-                --_max-height: calc(var(--_max-inline-size) * var(--_max-column-count-spread));
             }
-            @container (orientation: portrait) {
-                & {
-                    --_max-column-count-spread: var(--_max-column-count-portrait);
-                }
-                &.vertical {
-                    --_max-column-count-spread: var(--_max-column-count);
-                }
+            #top.vertical {
+                --_max-column-count-spread: var(--_max-column-count);
             }
         }
         #background {

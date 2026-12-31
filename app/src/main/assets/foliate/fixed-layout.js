@@ -29,17 +29,22 @@ const getViewport = (doc, viewport) => {
     return { width: 1000, height: 2000 }
 }
 
+const SELF_CLOSING_HTML_RE = /<(title|style|script|textarea|xmp|iframe|noembed|noframes|noscript|div|span|p|a|h[1-6]|section|article|header|footer|nav|main|aside|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|blockquote|pre|code|em|strong|b|i|u|s|sub|sup|small|label|button|select|option|figure|figcaption|ruby|rt|rp|mark|abbr|cite|q|caption|colgroup)(\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/>/gi
+const expandSelfClosingHtml = str =>
+    str.replace(SELF_CLOSING_HTML_RE, (_, tag, attrs = '') => `<${tag}${attrs}></${tag}>`)
+
 const toHtmlSrcdoc = text => {
     const trimmed = text.trimStart()
     const looksXml = trimmed.startsWith('<?xml')
         || /xmlns\s*=\s*["']http:\/\/www\.w3\.org\/1999\/xhtml["']/i.test(trimmed.slice(0, 1024))
     if (!looksXml) {
-        return /^<!doctype\s/i.test(trimmed) ? text : `<!doctype html>\n${text}`
+        const expanded = expandSelfClosingHtml(text)
+        return /^<!doctype\s/i.test(trimmed) ? expanded : `<!doctype html>\n${expanded}`
     }
     try {
         const xdoc = new DOMParser().parseFromString(text, 'application/xhtml+xml')
         if (xdoc.querySelector('parsererror') || !xdoc.documentElement) {
-            return `<!doctype html>\n${text.replace(/^<\?xml[^>]*\?>\s*/i, '')}`
+            return `<!doctype html>\n${expandSelfClosingHtml(text.replace(/^\s*<\?xml[^>]*\?>\s*/i, ''))}`
         }
         if (xdoc.documentElement.localName === 'svg') {
             return new XMLSerializer().serializeToString(xdoc.documentElement)
@@ -69,7 +74,7 @@ const toHtmlSrcdoc = text => {
         }
         return '<!doctype html>\n' + hdoc.documentElement.outerHTML
     } catch (e) {
-        return `<!doctype html>\n${text.replace(/^<\?xml[^>]*\?>\s*/i, '')}`
+        return `<!doctype html>\n${expandSelfClosingHtml(text.replace(/^\s*<\?xml[^>]*\?>\s*/i, ''))}`
     }
 }
 
@@ -139,11 +144,16 @@ export class FixedLayout extends HTMLElement {
             try { srcdoc = toHtmlSrcdoc(await (await fetch(src)).text()) } catch (e) { /* fall back */ }
         }
         return new Promise((resolve, reject) => {
-            const timer = setTimeout(() =>
-                reject(new Error('section load timeout')), 15000)
-            iframe.addEventListener('load', () => {
-                clearTimeout(timer)
+            const timer = setTimeout(() => {
+                iframe.removeEventListener('load', onLoad)
+                reject(new Error('section load timeout'))
+            }, 15000)
+            const initialDoc = iframe.contentDocument
+            const onLoad = () => {
                 const doc = iframe.contentDocument
+                if (srcdoc != null && (doc === initialDoc || doc?.URL === 'about:blank')) return
+                iframe.removeEventListener('load', onLoad)
+                clearTimeout(timer)
                 this.dispatchEvent(new CustomEvent('load', { detail: { doc, index } }))
                 const { width, height } = getViewport(doc, this.defaultViewport)
                 resolve({
@@ -152,7 +162,8 @@ export class FixedLayout extends HTMLElement {
                     height: parseFloat(height),
                     onZoom,
                 })
-            }, { once: true })
+            }
+            iframe.addEventListener('load', onLoad)
             if (srcdoc != null) iframe.srcdoc = srcdoc
             else iframe.src = src
         })
