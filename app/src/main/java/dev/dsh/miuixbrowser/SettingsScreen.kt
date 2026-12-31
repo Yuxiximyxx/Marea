@@ -1235,7 +1235,6 @@ private fun uaSummary(ua: String): String = when {
 }
 
 @Composable
-@Composable
 private fun EpubEngineSheet(
     show: Boolean,
     current: Int,
@@ -1290,6 +1289,7 @@ private fun EpubEngineSheet(
     }
 }
 
+@Composable
 private fun SearchSheet(
     show: Boolean,
     current: Int,
