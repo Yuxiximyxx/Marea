@@ -8,8 +8,9 @@
 <title>Marea Reader</title>
 <style>
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #fff; }
-  body.dark { background: #121212; }
-  foliate-view { display: block; width: 100%; height: 100%; }
+  body.dark { background: #000; }
+  foliate-view { display: block; width: 100%; height: 100%; transition: opacity 160ms ease-out; }
+  foliate-view.fade-turning { opacity: 0.18; transition: none; }
 </style>
 </head>
 <body>

@@ -1,10 +1,15 @@
 package dev.dsh.miuixbrowser
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -15,32 +20,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.view.WindowCompat
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,35 +40,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.webkit.WebViewAssetLoader
+import dev.dsh.glasskit.MAREA_BLUR_OFF
+import dev.dsh.glasskit.readMareaBlurMode
 import io.legado.app.help.MareaReplaceRules
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Book
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Search
-import top.yukonga.miuix.kmp.icon.glass.Settings
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 import java.io.ByteArrayInputStream
+import java.util.Locale
 
 /**
  * epub 引擎路由（v1.13.0）：epub 默认 foliate-js、设置可切 Legado 兜底；
@@ -124,12 +109,19 @@ object EpubRouting {
     }
 }
 
-private data class TocEntry(val label: String, val href: String, val depth: Int)
+private data class NoteEditRequest(
+    val cfi: String,
+    val quoteText: String,
+    val initialNote: String,
+    val initialColor: String,
+    val initialStyle: String,
+    val isExisting: Boolean,
+)
 
 /**
- * foliate-js epub 阅读页（v1.13.0）：WebView 只加载 appassets 壳页，
+ * foliate-js epub 阅读页：WebView 只加载 appassets 壳页，
  * 书籍字节经 AssetLoader 路径映射从 content:// 流入，不落明文目录；
- * 书内脚本被 CSP + iframe sandbox 双封，JS 桥只传目录/进度/翻页。
+ * 书内脚本被 CSP + iframe sandbox 双封，JS 桥只传目录/进度/翻页/高亮/TTS。
  * 打开失败时 epub 自动回退 Legado，其余格式报错退出。
  */
 class EpubReaderActivity : ComponentActivity() {
@@ -138,10 +130,12 @@ class EpubReaderActivity : ComponentActivity() {
         private const val EXTRA_URI = "epub_reader_uri"
         private const val EXTRA_NAME = "epub_reader_name"
         private const val EXTRA_SPACE = "epub_reader_space"
-        // v1.13.2 书架路由（legado 侧 MareaEpubRouting 按同名键传入）
         private const val EXTRA_BOOK_URL = "epub_reader_book_url"
         private const val EXTRA_TITLE = "epub_reader_title"
         private const val EXTRA_INITIAL_FRACTION = "epub_reader_initial_fraction"
+
+        private val TTS_RATES = listOf(0.8f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+        private val TTS_SLEEP_OPTIONS = listOf(0, 15, 30, 60)
 
         fun intent(context: Context, uri: Uri, name: String?, space: Int): Intent =
             Intent(context, EpubReaderActivity::class.java).apply {
@@ -157,34 +151,58 @@ class EpubReaderActivity : ComponentActivity() {
     private var bookName: String = "book.epub"
     private var space: Int = 0
     private var fellBack = false
-    // v1.13.2：书架来的书带 Legado bookUrl，进度与书架互通
     private var legadoBookUrl: String? = null
     private var initialFraction: Float = -1f
     private var lastFraction: Double = -1.0
     private var lastTocLabel: String = ""
+    private var lastCfi: String = ""
+    private var lastSnippet: String = ""
     private var lastSyncAt: Long = 0L
+    private var originalBrightness: Float = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+
+    private lateinit var legadoBaseStyle: EpubBaseStyle
+    private val configState = mutableStateOf(EpubReaderConfig())
+    private val glassEnabledState = mutableStateOf(true)
 
     private val titleState = mutableStateOf("")
-    // 菜单默认隐藏，点按屏幕中间唤出（对齐 Legado txt 阅读页）
+    // 菜单默认隐藏，点按屏幕中间唤出（对齐 Legado 阅读页）
     private val chromeState = mutableStateOf(false)
     private val loadingState = mutableStateOf(true)
     private val fractionState = mutableFloatStateOf(0f)
     private val chapterState = mutableStateOf("")
-    private val tocState = mutableStateListOf<TocEntry>()
-    // 替换净化（v1.13.1）：默认跟随 Legado 规则启用状态（开关默认开，
-    // 只跑已启用规则）；用户关掉后记住选择。
-    private val purifyState = mutableStateOf(true)
+    private val canGoBackState = mutableStateOf(false)
+
+    private val tocState = mutableStateListOf<EpubTocEntry>()
+    private val bookmarksState = mutableStateListOf<EpubBookmark>()
+    private val annotationsState = mutableStateListOf<EpubAnnotation>()
+
+    private val searchResultsState = mutableStateListOf<EpubSearchResult>()
+    private val searchingState = mutableStateOf(false)
+    private val selectionState = mutableStateOf<EpubSelectionState?>(null)
+    private val noteEditState = mutableStateOf<NoteEditRequest?>(null)
+
+    private val purifyRuleCountState = mutableIntStateOf(0)
     private var shellReady = false
     private var opened = false
     private var rulesJson: String? = null
     private var rulesTitle: String = ""
+
+    // TTS 离线朗读状态（Android 原生 TextToSpeech + foliate-js tts.js 句级高亮）
+    private var ttsEngine: TextToSpeech? = null
+    private var ttsInitialized = false
+    private var ttsPendingText: String? = null
+    private var ttsUtteranceSeq = 0
+    private var ttsSleepJob: Job? = null
+    private val ttsActiveState = mutableStateOf(false)
+    private val ttsPlayingState = mutableStateOf(false)
+    private val ttsCurrentTextState = mutableStateOf("")
+    private val ttsSleepMinutesState = mutableIntStateOf(0)
 
     private fun progressPrefs() = getSharedPreferences(
         if (space == 1) "epub_progress_private" else "epub_progress",
         Context.MODE_PRIVATE,
     )
 
-    /** 进度键：书架书用 Legado bookUrl（文件位置变了也不丢），其余用 uri。 */
     private fun progressKey(): String = legadoBookUrl ?: bookUri.toString()
 
     private fun queryDisplayName(uri: Uri): String? = runCatching {
@@ -197,7 +215,6 @@ class EpubReaderActivity : ComponentActivity() {
         }
     }.getOrNull()
 
-    /** foliate 进度回写书架（节流 2 秒，退出时强制一次）。 */
     private fun syncProgressToBookshelf(force: Boolean = false) {
         val bookUrl = legadoBookUrl ?: return
         if (lastFraction < 0) return
@@ -216,6 +233,8 @@ class EpubReaderActivity : ComponentActivity() {
         Diag.init(this)
         CrashCapture.install(this)
         enableEdgeToEdge()
+        originalBrightness = window.attributes.screenBrightness
+
         val uri = intent?.getStringExtra(EXTRA_URI)?.let { runCatching { Uri.parse(it) }.getOrNull() }
             ?: intent?.data
         if (uri == null) {
@@ -230,9 +249,7 @@ class EpubReaderActivity : ComponentActivity() {
             ?: queryDisplayName(uri)
             ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: "book.epub"
-        // 外部 VIEW（文件管理器「打开方式」，v1.13.2）：文件名没扩展名时
-        // 按 MIME 补上，foliate 靠扩展名判格式；epub 且引擎设置为 Legado
-        // 时转交 Legado 宿主，与书架/浏览器内路由口径一致。
+
         if (!EpubRouting.isEbook(bookName, null)) {
             val ext = when (intent?.type?.lowercase()) {
                 "application/epub+zip" -> ".epub"
@@ -254,24 +271,49 @@ class EpubReaderActivity : ComponentActivity() {
             finish()
             return
         }
+
         titleState.value = intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
             ?: bookName.substringBeforeLast('.')
-        purifyState.value = getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
-            .getBoolean("epub_purify", true)
+        legadoBaseStyle = readLegadoBaseStyle()
+        configState.value = EpubReaderConfig.load(this, legadoBaseStyle)
+        glassEnabledState.value = readMareaBlurMode(this) != MAREA_BLUR_OFF
+        applyWindowConfig(configState.value)
+
+        // 加载本书书签与高亮笔记（普通 / 隐私空间隔离）
+        val key = progressKey()
+        bookmarksState.clear()
+        bookmarksState.addAll(EpubBookDataStore.loadBookmarks(this, space, key))
+        annotationsState.clear()
+        annotationsState.addAll(EpubBookDataStore.loadAnnotations(this, space, key))
+
         loadPurifyRules(titleState.value)
         Diag.log("epub-reader: create name=$bookName space=$space")
 
         setContent {
-            val dark = isSystemInDarkTheme()
-            val style = remember { legadoReaderStyle() }
-            WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightStatusBars = !style.dark
-                isAppearanceLightNavigationBars = !style.dark
+            val cfg = configState.value
+            val visual = remember(cfg) { cfg.resolveVisual(legadoBaseStyle) }
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !visual.dark
+                    isAppearanceLightNavigationBars = !visual.dark
+                }
             }
-            val controller = remember { ThemeController(ColorSchemeMode.System) }
+            val controller = remember(visual.dark) {
+                ThemeController(if (visual.dark) ColorSchemeMode.Dark else ColorSchemeMode.Light)
+            }
             MiuixTheme(controller = controller) {
-                EpubReaderScreen(dark = dark, style = style)
+                EpubReaderScreen(config = cfg, visual = visual)
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        glassEnabledState.value = readMareaBlurMode(this) != MAREA_BLUR_OFF
+        if (opened) {
+            val title = rulesTitle
+            rulesTitle = ""
+            loadPurifyRules(title)
         }
     }
 
@@ -281,6 +323,14 @@ class EpubReaderActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        stopTtsInternal()
+        ttsEngine?.shutdown()
+        ttsEngine = null
+        runCatching {
+            val lp = window.attributes
+            lp.screenBrightness = originalBrightness
+            window.attributes = lp
+        }
         webView?.destroy()
         webView = null
         super.onDestroy()
@@ -290,21 +340,68 @@ class EpubReaderActivity : ComponentActivity() {
         webView?.post { webView?.evaluateJavascript(script, null) }
     }
 
-    /**
-     * 从 Legado 同一份 Room 库读已启用的正文替换规则（scope 匹配口径与
-     * ContentProcessor 一致：书名/来源命中 scope、excludeScope 排除）。
-     * 首次在 shell-ready 前备好随 open 传入；书名元数据出来后按真书名
-     * 再查一次，规则集变了就推送壳页重载当前章。
-     */
+    private fun applyWindowConfig(cfg: EpubReaderConfig) {
+        runCatching {
+            val lp = window.attributes
+            lp.screenBrightness = if (cfg.brightnessAuto) {
+                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            } else {
+                (cfg.brightness / 100f).coerceIn(0.02f, 1.0f)
+            }
+            window.attributes = lp
+            if (cfg.keepScreenOn) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
+    private fun updateConfig(next: EpubReaderConfig) {
+        val prev = configState.value
+        configState.value = next
+        EpubReaderConfig.save(this, next)
+        applyWindowConfig(next)
+
+        val visual = next.resolveVisual(legadoBaseStyle)
+        webView?.setBackgroundColor(android.graphics.Color.parseColor(visual.backgroundCss))
+        js("window.MareaEpub.setStyle(${next.toJsStyleJson(visual)})")
+
+        if (prev.purifyEnabled != next.purifyEnabled) {
+            js("window.MareaEpub.setPurify(${next.purifyEnabled})")
+        }
+        if (prev.ttsRate != next.ttsRate) {
+            ttsEngine?.setSpeechRate(next.ttsRate)
+        }
+    }
+
+    private fun resetTypography() {
+        val cur = configState.value
+        updateConfig(
+            cur.copy(
+                fontSize = legadoBaseStyle.fontSize.coerceIn(13, 34),
+                lineHeight = legadoBaseStyle.lineHeight.toFloat().coerceIn(1.2f, 2.4f),
+                paragraphSpacing = 0.4f,
+                marginV = 32,
+                marginH = 6,
+                fontFamily = EpubFontFamily.ORIGINAL,
+                fontWeight = 400,
+                textAlign = "justify",
+                columns = EpubColumnMode.AUTO,
+            ),
+        )
+        Toast.makeText(this, "已恢复默认排版", Toast.LENGTH_SHORT).show()
+    }
+
     private fun loadPurifyRules(title: String) {
         if (title.isBlank() || title == rulesTitle) return
         rulesTitle = title
         lifecycleScope.launch {
-            val json = withContext(Dispatchers.IO) {
+            val pair = withContext(Dispatchers.IO) {
                 runCatching {
                     val rules = MareaReplaceRules
                         .enabledContentRules(title, bookUri?.toString().orEmpty())
-                    JSONArray().apply {
+                    val arr = JSONArray().apply {
                         rules.forEach { rule ->
                             put(
                                 JSONObject()
@@ -313,16 +410,19 @@ class EpubReaderActivity : ComponentActivity() {
                                     .put("isRegex", rule[2]),
                             )
                         }
-                    }.toString()
+                    }
+                    arr.toString() to rules.size
                 }.onFailure { Diag.log("epub-reader: load replace rules failed: $it") }
-                    .getOrDefault("[]")
+                    .getOrDefault("[]" to 0)
             }
+            val (json, count) = pair
             val changed = json != rulesJson
             rulesJson = json
-            Diag.log("epub-reader: purify rules loaded title=$title changed=$changed")
+            purifyRuleCountState.intValue = count
+            Diag.log("epub-reader: purify rules loaded title=$title count=$count changed=$changed")
             if (!opened) maybeOpen()
             else if (changed) {
-                js("window.MareaEpub.setPurify(${purifyState.value}, $json)")
+                js("window.MareaEpub.setPurify(${configState.value.purifyEnabled}, $json)")
             }
         }
     }
@@ -332,33 +432,19 @@ class EpubReaderActivity : ComponentActivity() {
         opened = true
         val cfi = progressPrefs().getString(progressKey(), "")
             ?.takeIf { it.isNotBlank() }
-            // 旧版按 uri 存的进度兜底读一次
             ?: progressPrefs().getString(bookUri.toString(), "") ?: ""
-        val style = legadoReaderStyle()
-        val savedFont = getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
-            .getInt("epub_font_size", -1)
-        val font = if (savedFont > 0) savedFont else style.fontSize
-        val styleJson = JSONObject()
-            .put("background", style.backgroundCss)
-            .put("foreground", style.foregroundCss)
-            .put("lineHeight", style.lineHeight)
-            .toString()
+        val cfg = configState.value
+        val visual = cfg.resolveVisual(legadoBaseStyle)
+        val styleJson = cfg.toJsStyleJson(visual)
+        val annsJson = JSONArray().apply {
+            annotationsState.forEach { put(it.toJsObject()) }
+        }.toString()
         js(
             "window.MareaEpub.open(" +
                 "${JSONObject.quote(bookName)}, ${JSONObject.quote(cfi)}, " +
-                "$font, ${style.dark}, $rulesJson, ${purifyState.value}, " +
-                "$initialFraction, $styleJson)",
+                "${cfg.fontSize}, ${visual.dark}, $rulesJson, ${cfg.purifyEnabled}, " +
+                "$initialFraction, $styleJson, $annsJson)",
         )
-    }
-
-    override fun onResume() {
-        super.onResume()
-        // 从规则管理页回来后刷新规则集（强制重查当前书名）
-        if (opened) {
-            val title = rulesTitle
-            rulesTitle = ""
-            loadPurifyRules(title)
-        }
     }
 
     private fun fallbackToLegado(reason: String) {
@@ -377,66 +463,242 @@ class EpubReaderActivity : ComponentActivity() {
         finish()
     }
 
-    private data class ReaderStyle(
-        val dark: Boolean,
-        val background: Color,
-        val foreground: Color,
-        val backgroundCss: String,
-        val foregroundCss: String,
-        val fontSize: Int,
-        val lineHeight: Double,
-    )
-
-    /**
-     * 与 Legado txt 阅读页同源的样式：直接读 Legado 当前阅读配置
-     * （夜间判定、背景色、文字色、字号、行距），foliate 页不再自成
-     * 一套白底。Legado 配置未初始化（外部直接打开）时回落系统深浅 +
-     * Legado 默认值（字号 20、行距额外 12、夜底 #000 / 日底 #EEE）。
-     */
-    private fun legadoReaderStyle(): ReaderStyle {
+    private fun readLegadoBaseStyle(): EpubBaseStyle {
         val systemDark = resources.configuration.uiMode and
             android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val resolved = runCatching {
             val dark = io.legado.app.help.config.ReadStyleResolver.isNightTheme()
-            // 背景色/文字色归属当前样式 durConfig（shareLayout 开启时 config 是共享排版配置）
             val colorConfig = io.legado.app.help.config.ReadBookConfig.durConfig
-            val bg = io.legado.app.help.config.ReadStyleResolver
-                .currentBackground(colorConfig)
+            val bg = io.legado.app.help.config.ReadStyleResolver.currentBackground(colorConfig)
             val bgInt = if (bg.type == 0 && bg.value.isNotBlank()) {
                 runCatching { android.graphics.Color.parseColor(bg.value) }
                     .getOrElse { if (dark) android.graphics.Color.BLACK else 0xFFEEEEEE.toInt() }
             } else {
                 if (dark) android.graphics.Color.BLACK else 0xFFEEEEEE.toInt()
             }
-            val bgCss = String.format("#%06X", 0xFFFFFF and bgInt)
             val fgInt = io.legado.app.help.config.ReadBookConfig.textColor
-            // Legado 的 lineSpacingExtra 存 10 倍行距倍率（默认 12 => 1.2x），
-            // 换算到 CSS line-height（默认 ~1.5）并随 Legado 行距设置线性缩放。
             val lineHeight = (
                 io.legado.app.help.config.ReadBookConfig.lineSpacingExtra / 10.0 * 1.25
-                ).coerceIn(1.2, 3.0)
-            ReaderStyle(
+                ).coerceIn(1.2, 2.4)
+            EpubBaseStyle(
                 dark = dark,
-                background = Color(bgInt),
-                foreground = Color(fgInt),
-                backgroundCss = bgCss,
+                backgroundCss = String.format("#%06X", 0xFFFFFF and bgInt),
                 foregroundCss = String.format("#%06X", 0xFFFFFF and fgInt),
-                fontSize = io.legado.app.help.config.ReadBookConfig.textSize
-                    .coerceIn(13, 32),
+                fontSize = io.legado.app.help.config.ReadBookConfig.textSize.coerceIn(13, 34),
                 lineHeight = lineHeight,
             )
         }.getOrNull()
         if (resolved != null) return resolved
         return if (systemDark) {
-            ReaderStyle(true, Color.Black, Color(0xFFADADAD), "#000000", "#ADADAD", 20, 1.6)
+            EpubBaseStyle(true, "#000000", "#ADADAD", 20, 1.6)
         } else {
-            ReaderStyle(
-                false, Color(0xFFEEEEEE), Color(0xFF3E3D3B),
-                "#EEEEEE", "#3E3D3B", 20, 1.6,
-            )
+            EpubBaseStyle(false, "#EEEEEE", "#3E3D3B", 20, 1.6)
         }
     }
+
+    // --- 书签 & 高亮笔记 ---
+
+    private fun isCurrentPageBookmarked(): Boolean {
+        val cfi = lastCfi
+        if (cfi.isBlank()) return false
+        return bookmarksState.any { it.cfi == cfi }
+    }
+
+    private fun toggleCurrentBookmark() {
+        val cfi = lastCfi
+        if (cfi.isBlank()) {
+            Toast.makeText(this, "页面加载中，请稍候", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val existingIdx = bookmarksState.indexOfFirst { it.cfi == cfi }
+        if (existingIdx >= 0) {
+            bookmarksState.removeAt(existingIdx)
+            EpubBookDataStore.saveBookmarks(this, space, progressKey(), bookmarksState.toList())
+            Toast.makeText(this, "已移除当前页书签", Toast.LENGTH_SHORT).show()
+        } else {
+            bookmarksState.add(
+                0,
+                EpubBookmark(
+                    cfi = cfi,
+                    chapter = chapterState.value.ifBlank { titleState.value },
+                    snippet = lastSnippet,
+                    fraction = fractionState.floatValue.coerceIn(0f, 1f),
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+            EpubBookDataStore.saveBookmarks(this, space, progressKey(), bookmarksState.toList())
+            Toast.makeText(this, "已添加书签", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun deleteBookmark(bm: EpubBookmark) {
+        bookmarksState.removeAll { it.cfi == bm.cfi }
+        EpubBookDataStore.saveBookmarks(this, space, progressKey(), bookmarksState.toList())
+    }
+
+    private fun upsertAnnotation(
+        cfi: String,
+        quoteText: String,
+        note: String,
+        colorHex: String,
+        style: String,
+    ) {
+        val ann = EpubAnnotation(
+            cfi = cfi,
+            text = quoteText,
+            note = note,
+            color = colorHex,
+            style = style,
+            chapter = chapterState.value.ifBlank { titleState.value },
+            createdAt = System.currentTimeMillis(),
+        )
+        annotationsState.removeAll { it.cfi == cfi }
+        annotationsState.add(0, ann)
+        EpubBookDataStore.saveAnnotations(this, space, progressKey(), annotationsState.toList())
+        js("window.MareaEpub.addAnnotation(${ann.toJsObject()})")
+        selectionState.value = null
+    }
+
+    private fun deleteAnnotation(cfi: String) {
+        annotationsState.removeAll { it.cfi == cfi }
+        EpubBookDataStore.saveAnnotations(this, space, progressKey(), annotationsState.toList())
+        js("window.MareaEpub.deleteAnnotation(${JSONObject.quote(cfi)})")
+    }
+
+    private fun copyToClipboard(text: String) {
+        if (text.isBlank()) return
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText("Marea Reader", text))
+        Toast.makeText(this, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+    }
+
+    // --- 离线 TTS 语音朗读 ---
+
+    private fun ensureTtsEngine(onReady: () -> Unit) {
+        if (ttsInitialized && ttsEngine != null) {
+            onReady()
+            return
+        }
+        if (ttsEngine != null) return
+        ttsEngine = TextToSpeech(this) { status ->
+            runOnUiThread {
+                if (status == TextToSpeech.SUCCESS) {
+                    ttsInitialized = true
+                    val langRes = ttsEngine?.setLanguage(Locale.getDefault())
+                    if (langRes == TextToSpeech.LANG_MISSING_DATA ||
+                        langRes == TextToSpeech.LANG_NOT_SUPPORTED
+                    ) {
+                        ttsEngine?.setLanguage(Locale.CHINESE)
+                    }
+                    ttsEngine?.setSpeechRate(configState.value.ttsRate)
+                    ttsEngine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) = Unit
+                        override fun onDone(utteranceId: String?) {
+                            runOnUiThread {
+                                if (ttsActiveState.value && ttsPlayingState.value) {
+                                    js("window.MareaEpub.ttsNext()")
+                                }
+                            }
+                        }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            runOnUiThread {
+                                if (ttsActiveState.value && ttsPlayingState.value) {
+                                    js("window.MareaEpub.ttsNext()")
+                                }
+                            }
+                        }
+                    })
+                    onReady()
+                    ttsPendingText?.let { pending ->
+                        ttsPendingText = null
+                        speakNow(pending)
+                    }
+                } else {
+                    Toast.makeText(this, "系统语音引擎初始化失败", Toast.LENGTH_SHORT).show()
+                    stopTtsInternal()
+                }
+            }
+        }
+    }
+
+    private fun speakNow(text: String) {
+        ttsCurrentTextState.value = text
+        if (!ttsInitialized || ttsEngine == null) {
+            ttsPendingText = text
+            return
+        }
+        val uid = "marea_tts_${++ttsUtteranceSeq}"
+        ttsEngine?.setSpeechRate(configState.value.ttsRate)
+        ttsEngine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, uid)
+    }
+
+    private fun startTts() {
+        ttsActiveState.value = true
+        ttsPlayingState.value = true
+        chromeState.value = false
+        ensureTtsEngine {
+            if (ttsActiveState.value && ttsPlayingState.value) {
+                js("window.MareaEpub.ttsStart()")
+            }
+        }
+    }
+
+    private fun toggleTtsPlayPause() {
+        if (!ttsActiveState.value) {
+            startTts()
+            return
+        }
+        if (ttsPlayingState.value) {
+            ttsPlayingState.value = false
+            ttsEngine?.stop()
+        } else {
+            ttsPlayingState.value = true
+            val cur = ttsCurrentTextState.value
+            if (cur.isNotBlank()) speakNow(cur)
+            else js("window.MareaEpub.ttsNext()")
+        }
+    }
+
+    private fun cycleTtsRate() {
+        val cur = configState.value.ttsRate
+        val idx = TTS_RATES.indexOfFirst { kotlin.math.abs(it - cur) < 0.05f }
+        val next = TTS_RATES[(idx + 1) % TTS_RATES.size]
+        updateConfig(configState.value.copy(ttsRate = next))
+    }
+
+    private fun cycleTtsSleepTimer() {
+        val cur = ttsSleepMinutesState.intValue
+        val idx = TTS_SLEEP_OPTIONS.indexOf(cur)
+        val next = TTS_SLEEP_OPTIONS[(idx + 1) % TTS_SLEEP_OPTIONS.size]
+        ttsSleepMinutesState.intValue = next
+        ttsSleepJob?.cancel()
+        if (next > 0) {
+            Toast.makeText(this, "已设 ${next} 分钟后停止朗读", Toast.LENGTH_SHORT).show()
+            ttsSleepJob = lifecycleScope.launch {
+                delay(next * 60_000L)
+                stopTtsInternal()
+                Toast.makeText(this@EpubReaderActivity, "定时朗读已结束", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(this, "已取消定时关闭", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun stopTtsInternal() {
+        ttsSleepJob?.cancel()
+        ttsSleepJob = null
+        ttsSleepMinutesState.intValue = 0
+        ttsActiveState.value = false
+        ttsPlayingState.value = false
+        ttsCurrentTextState.value = ""
+        ttsPendingText = null
+        runCatching { ttsEngine?.stop() }
+        js("window.MareaEpub.ttsStop()")
+    }
+
+    // --- JS 桥 ---
 
     inner class Bridge {
         @JavascriptInterface
@@ -461,7 +723,7 @@ class EpubReaderActivity : ComponentActivity() {
                             for (i in 0 until toc.length()) {
                                 val item = toc.optJSONObject(i) ?: continue
                                 tocState.add(
-                                    TocEntry(
+                                    EpubTocEntry(
                                         item.optString("label"),
                                         item.optString("href"),
                                         item.optInt("depth"),
@@ -476,21 +738,98 @@ class EpubReaderActivity : ComponentActivity() {
                         val fraction = obj.optDouble("fraction", 0.0)
                         fractionState.floatValue = fraction.toFloat()
                         lastFraction = fraction
-                        obj.optString("tocLabel").takeIf { it.isNotBlank() }
-                            ?.let { lastTocLabel = it; chapterState.value = it }
+                        canGoBackState.value = obj.optBoolean("canGoBack", false)
+                        obj.optString("tocLabel").takeIf { it.isNotBlank() }?.let {
+                            lastTocLabel = it
+                            chapterState.value = it
+                        }
+                        obj.optString("snippet").takeIf { it.isNotBlank() }?.let {
+                            lastSnippet = it
+                        }
                         val cfi = obj.optString("cfi")
                         if (cfi.isNotBlank()) {
+                            lastCfi = cfi
                             progressPrefs().edit().putString(progressKey(), cfi).apply()
                         }
                         syncProgressToBookshelf()
                     }
-                    "tap-center" -> chromeState.value = !chromeState.value
-                    "search-found" -> Toast.makeText(
-                        this@EpubReaderActivity, "已定位到首个匹配", Toast.LENGTH_SHORT,
-                    ).show()
-                    "search-none" -> Toast.makeText(
-                        this@EpubReaderActivity, "未找到匹配内容", Toast.LENGTH_SHORT,
-                    ).show()
+                    "tap-center" -> {
+                        if (selectionState.value != null) {
+                            js("window.MareaEpub.clearSelection()")
+                        } else {
+                            chromeState.value = !chromeState.value
+                        }
+                    }
+                    "selection-changed" -> {
+                        if (obj.optBoolean("active", false)) {
+                            val cfi = obj.optString("cfi")
+                            val text = obj.optString("text")
+                            if (cfi.isNotBlank() && text.isNotBlank()) {
+                                chromeState.value = false
+                                selectionState.value = EpubSelectionState(
+                                    cfi = cfi,
+                                    text = text,
+                                    x = obj.optDouble("x", 0.5).toFloat(),
+                                    y = obj.optDouble("y", 0.5).toFloat(),
+                                )
+                            }
+                        } else {
+                            selectionState.value = null
+                        }
+                    }
+                    "annotation-tap" -> {
+                        val cfi = obj.optString("cfi")
+                        val existing = annotationsState.firstOrNull { it.cfi == cfi }
+                        if (existing != null) {
+                            chromeState.value = false
+                            noteEditState.value = NoteEditRequest(
+                                cfi = existing.cfi,
+                                quoteText = existing.text,
+                                initialNote = existing.note,
+                                initialColor = existing.color,
+                                initialStyle = existing.style,
+                                isExisting = true,
+                            )
+                        }
+                    }
+                    "search-results" -> {
+                        searchingState.value = false
+                        searchResultsState.clear()
+                        val arr = obj.optJSONArray("results")
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                val it = arr.optJSONObject(i) ?: continue
+                                searchResultsState.add(
+                                    EpubSearchResult(
+                                        cfi = it.optString("cfi"),
+                                        label = it.optString("label"),
+                                        pre = it.optString("pre"),
+                                        match = it.optString("match"),
+                                        post = it.optString("post"),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    "search-none" -> {
+                        searchingState.value = false
+                        Toast.makeText(
+                            this@EpubReaderActivity, "未找到匹配内容", Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    "tts-utterance" -> {
+                        val text = obj.optString("text")
+                        if (text.isNotBlank() && ttsActiveState.value && ttsPlayingState.value) {
+                            speakNow(text)
+                        }
+                    }
+                    "tts-ended" -> {
+                        stopTtsInternal()
+                        Toast.makeText(this@EpubReaderActivity, "朗读已到达末尾", Toast.LENGTH_SHORT).show()
+                    }
+                    "tts-boundary" -> {
+                        Toast.makeText(this@EpubReaderActivity, "已是本章开头", Toast.LENGTH_SHORT).show()
+                    }
                     "error" -> fallbackToLegado(obj.optString("message", "unknown"))
                 }
             }
@@ -525,14 +864,10 @@ class EpubReaderActivity : ComponentActivity() {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            // 壳页自行按 Legado 配色注入前景/背景色，禁掉系统/OEM 网页强制反色
-            // 避免深色模式下浅色正文被二次反色成黑底黑字。
             runCatching { settings.isAlgorithmicDarkeningAllowed = false }
             addJavascriptInterface(Bridge(), "AndroidEpub")
             webChromeClient = object : android.webkit.WebChromeClient() {
-                override fun onConsoleMessage(
-                    msg: android.webkit.ConsoleMessage,
-                ): Boolean {
+                override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
                     Diag.log(
                         "epub-reader console ${msg.messageLevel()}: " +
                             "${msg.message()} @${msg.sourceId()}:${msg.lineNumber()}",
@@ -545,13 +880,10 @@ class EpubReaderActivity : ComponentActivity() {
                     view: WebView,
                     request: WebResourceRequest,
                 ): WebResourceResponse? {
-                    // 内部伪协议（about:srcdoc / blob: / data:）交还 WebView 原生处理，
-                    // 避免不同厂商 WebView 在拦截回调里收到伪协议时误回 403 导致正文空白。
                     val scheme = request.url.scheme?.lowercase()
                     if (scheme == "about" || scheme == "blob" || scheme == "data") {
                         return null
                     }
-                    // 其余只放行 appassets 本域，外网一律断网（书内远程资源不加载）
                     assetLoader.shouldInterceptRequest(request.url)?.let { return it }
                     Diag.log("epub-reader blocked url: ${request.url}")
                     return WebResourceResponse(
@@ -565,80 +897,51 @@ class EpubReaderActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun GlassCircleButton(
-        icon: ImageVector,
-        description: String,
-        dark: Boolean,
-        selected: Boolean = false,
-        onClick: () -> Unit,
+    private fun EpubReaderScreen(
+        config: EpubReaderConfig,
+        visual: EpubResolvedVisual,
     ) {
-        val bg = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f)
-        val fg = if (selected) {
-            if (dark) Color(0xFF8AB4F8) else Color(0xFF834E00)
-        } else if (dark) Color.White else Color(0xFF3E3D3B)
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .shadow(8.dp, CircleShape)
-                .clip(CircleShape)
-                .background(bg)
-                .border(
-                    1.dp,
-                    if (dark) Color.White.copy(alpha = 0.22f)
-                    else Color.Black.copy(alpha = 0.08f),
-                    CircleShape,
-                )
-                .clickable { onClick() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, description, Modifier.size(22.dp), tint = fg)
-        }
-    }
-
-    @Composable
-    private fun EpubReaderScreen(dark: Boolean, style: ReaderStyle) {
-        val readerDark = style.dark
-        var showToc by remember { mutableStateOf(false) }
+        var showNavSheet by remember { mutableStateOf(false) }
+        var navInitialTab by remember { mutableIntStateOf(0) }
         var showSearch by remember { mutableStateOf(false) }
         var showSettings by remember { mutableStateOf(false) }
-        var query by remember { mutableStateOf("") }
-        var dragFraction by remember { mutableStateOf<Float?>(null) }
-        var fontSize by remember {
-            mutableIntStateOf(
-                getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
-                    .getInt("epub_font_size", -1)
-                    .takeIf { it > 0 } ?: style.fontSize,
-            )
-        }
-        BackHandler(enabled = showToc || showSearch || showSettings || chromeState.value) {
+        var showProgressJump by remember { mutableStateOf(false) }
+        var searchQuery by remember { mutableStateOf("") }
+
+        val selection = selectionState.value
+        val noteEdit = noteEditState.value
+        val palette = rememberReaderGlassPalette(
+            dark = visual.dark,
+            accent = visual.accent,
+            glassEnabled = glassEnabledState.value,
+        )
+
+        val anyOverlay = showNavSheet || showSearch || showSettings || showProgressJump ||
+            noteEdit != null || selection != null || chromeState.value
+
+        BackHandler(enabled = anyOverlay) {
             when {
-                showToc -> showToc = false
+                noteEdit != null -> noteEditState.value = null
+                selection != null -> js("window.MareaEpub.clearSelection()")
+                showProgressJump -> showProgressJump = false
                 showSearch -> showSearch = false
                 showSettings -> showSettings = false
+                showNavSheet -> showNavSheet = false
                 else -> chromeState.value = false
             }
         }
-        val panelBg = if (readerDark) {
-            Color(0xFF1C1C1E).copy(alpha = 0.82f)
-        } else {
-            Color.White.copy(alpha = 0.86f)
-        }
-        val panelFg = if (readerDark) Color.White else Color(0xFF3E3D3B)
-        val panelSub = panelFg.copy(alpha = 0.62f)
-        val accent = if (readerDark) Color(0xFF8AB4F8) else Color(0xFF834E00)
-        val shownFraction = (dragFraction ?: fractionState.floatValue).coerceIn(0f, 1f)
+
         Box(
             Modifier
                 .fillMaxSize()
-                .background(style.background),
+                .background(visual.background),
         ) {
+            // 1. foliate-js WebView 正文层
             AndroidView(
                 factory = { ctx ->
                     createWebView(ctx).also {
                         webView = it
-                        it.setBackgroundColor(
-                            android.graphics.Color.parseColor(style.backgroundCss),
-                        )
+                        it.setBackgroundColor(android.graphics.Color.parseColor(visual.backgroundCss))
                     }
                 },
                 modifier = Modifier
@@ -646,16 +949,29 @@ class EpubReaderActivity : ComponentActivity() {
                     .statusBarsPadding()
                     .navigationBarsPadding(),
             )
+
+            // 2. 护眼暖色滤镜（对齐 Legado EyeProtection）
+            if (config.eyeProtection) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color(0x24FFC46B)),
+                )
+            }
+
             if (loadingState.value) {
                 Text(
                     text = "正在打开…",
                     fontSize = 15.sp,
-                    color = style.foreground.copy(alpha = 0.7f),
+                    color = visual.foreground.copy(alpha = 0.7f),
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
-            // 菜单或浮层展开时，点按正文空白区域收起菜单（不误触翻页）
-            if ((chromeState.value || showSearch || showSettings) && !showToc) {
+
+            // 3. 浮层/菜单展开时，点击正文空白处收起（不穿透翻页）
+            val dismissScrimActive = (chromeState.value || showSearch || showSettings ||
+                showProgressJump || noteEdit != null) && !showNavSheet
+            if (dismissScrimActive) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -665,421 +981,268 @@ class EpubReaderActivity : ComponentActivity() {
                         ) {
                             showSearch = false
                             showSettings = false
+                            showProgressJump = false
+                            noteEditState.value = null
                             chromeState.value = false
                         },
                 )
             }
-            // 信息角标：左下章节、右下页码百分比（同 Legado 页脚）
-            if (!showToc && !showSearch && !showSettings) {
+
+            // 4. 极简页脚（对齐 Legado 页脚：左下章节 + 右下百分比；浮层展开时避让隐藏）
+            val hideFooter = showNavSheet || showSearch || showSettings || showProgressJump ||
+                noteEdit != null || selection != null || ttsActiveState.value || chromeState.value
+            if (!hideFooter) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(
-                            start = 16.dp,
-                            end = 16.dp,
-                            bottom = if (chromeState.value) 148.dp else 10.dp,
-                        ),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = chapterState.value.ifBlank { titleState.value },
-                        fontSize = 12.sp,
-                        color = style.foreground.copy(alpha = 0.62f),
+                        fontSize = 11.sp,
+                        color = visual.foreground.copy(alpha = 0.56f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = "${(shownFraction * 100).toInt()}%",
-                        fontSize = 12.sp,
-                        color = style.foreground.copy(alpha = 0.62f),
+                        text = "${(fractionState.floatValue.coerceIn(0f, 1f) * 100).toInt()}%",
+                        fontSize = 11.sp,
+                        color = visual.foreground.copy(alpha = 0.56f),
                     )
                 }
             }
-            if (chromeState.value && !showToc && !showSearch && !showSettings) {
-                // 顶栏：玻璃圆钮 + 标题胶囊（同 Legado txt 阅读页）
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    GlassCircleButton(
-                        MiuixIcons.Glass.ChevronBackward, "返回", readerDark,
-                    ) { finish() }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .shadow(8.dp, RoundedCornerShape(22.dp))
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(
-                                if (readerDark) Color.White.copy(alpha = 0.14f)
-                                else Color.White.copy(alpha = 0.72f),
-                            )
-                            .border(
-                                1.dp,
-                                if (readerDark) Color.White.copy(alpha = 0.22f)
-                                else Color.Black.copy(alpha = 0.08f),
-                                RoundedCornerShape(22.dp),
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {}
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Text(
-                            text = titleState.value,
-                            fontSize = 15.sp,
-                            color = panelFg,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    GlassCircleButton(
-                        MiuixIcons.Glass.Book, "目录", readerDark,
-                    ) { showToc = true }
-                    GlassCircleButton(
-                        MiuixIcons.Glass.Settings, "阅读设置", readerDark,
-                    ) { showSettings = true }
-                }
-                // 底部玻璃面板：进度条 + 搜索/目录/设置
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .shadow(16.dp, RoundedCornerShape(28.dp))
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(panelBg)
-                        .border(
-                            1.dp,
-                            if (readerDark) Color.White.copy(alpha = 0.16f)
-                            else Color.Black.copy(alpha = 0.06f),
-                            RoundedCornerShape(28.dp),
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {}
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = "上一章",
-                            fontSize = 13.sp,
-                            color = accent,
-                            modifier = Modifier.clickable {
-                                js("window.MareaEpub.prevSection()")
-                            },
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(28.dp)
-                                .pointerInput(Unit) {
-                                    detectTapGestures { offset ->
-                                        val f = (offset.x / size.width)
-                                            .coerceIn(0f, 1f)
-                                        js("window.MareaEpub.goToFraction($f)")
-                                    }
-                                }
-                                .pointerInput(Unit) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { offset ->
-                                            dragFraction = (offset.x / size.width)
-                                                .coerceIn(0f, 1f)
-                                        },
-                                        onHorizontalDrag = { change, _ ->
-                                            change.consume()
-                                            dragFraction = (change.position.x / size.width)
-                                                .coerceIn(0f, 1f)
-                                        },
-                                        onDragEnd = {
-                                            val f = dragFraction
-                                            dragFraction = null
-                                            if (f != null) {
-                                                js("window.MareaEpub.goToFraction($f)")
-                                            }
-                                        },
-                                        onDragCancel = { dragFraction = null },
-                                    )
-                                },
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(panelFg.copy(alpha = 0.18f)),
-                            )
-                            Box(
-                                Modifier
-                                    .fillMaxWidth(shownFraction)
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(accent),
-                            )
-                            Box(
-                                Modifier
-                                    .fillMaxWidth(shownFraction)
-                                    .height(14.dp),
-                                contentAlignment = Alignment.CenterEnd,
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(14.dp)
-                                        .shadow(4.dp, CircleShape)
-                                        .clip(CircleShape)
-                                        .background(Color.White),
-                                )
-                            }
+
+            // 5. 顶栏（严格去重：只保留返回玻璃圆钮 + 书名/章名胶囊）+ 底部主玻璃面板
+            val showMainChrome = chromeState.value && !showNavSheet && !showSearch &&
+                !showSettings && !showProgressJump && noteEdit == null
+            if (showMainChrome) {
+                ReaderTopBar(
+                    title = titleState.value,
+                    chapter = chapterState.value,
+                    palette = palette,
+                    onBack = { finish() },
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+                ReaderBottomMainPanel(
+                    fraction = fractionState.floatValue,
+                    chapter = chapterState.value.ifBlank { titleState.value },
+                    canGoBack = canGoBackState.value,
+                    isBookmarked = isCurrentPageBookmarked(),
+                    ttsRunning = ttsActiveState.value,
+                    palette = palette,
+                    onPrevSection = { js("window.MareaEpub.prevSection()") },
+                    onNextSection = { js("window.MareaEpub.nextSection()") },
+                    onSeekFraction = { f -> js("window.MareaEpub.goToFraction($f)") },
+                    onHistoryBack = { js("window.MareaEpub.historyBack()") },
+                    onOpenJump = { showProgressJump = true },
+                    onOpenSearch = { showSearch = true },
+                    onOpenToc = {
+                        navInitialTab = 0
+                        showNavSheet = true
+                    },
+                    onToggleBookmark = { toggleCurrentBookmark() },
+                    onToggleTts = {
+                        if (ttsActiveState.value) {
+                            chromeState.value = false
+                        } else {
+                            startTts()
                         }
-                        Text(
-                            text = "下一章",
-                            fontSize = 13.sp,
-                            color = accent,
-                            modifier = Modifier.clickable {
-                                js("window.MareaEpub.nextSection()")
-                            },
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        listOf(
-                            Triple(MiuixIcons.Glass.Search, "搜索") {
-                                showSearch = true
-                            },
-                            Triple(MiuixIcons.Glass.Book, "目录") {
-                                showToc = true
-                            },
-                            Triple(MiuixIcons.Glass.Settings, "设置") {
-                                showSettings = true
-                            },
-                        ).forEach { (icon, label, action) ->
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable { action() }
-                                    .padding(horizontal = 18.dp, vertical = 6.dp),
-                            ) {
-                                Icon(
-                                    icon, label, Modifier.size(23.dp), tint = panelFg,
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text(label, fontSize = 12.sp, color = panelSub)
-                            }
-                        }
-                    }
-                }
+                    },
+                    onOpenSettings = { showSettings = true },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
+
+            // 6. TTS 底部玻璃朗读条（非主菜单/设置展开时驻留底部）
+            if (ttsActiveState.value && !showMainChrome && !showNavSheet &&
+                !showSearch && !showSettings && !showProgressJump && noteEdit == null
+            ) {
+                ReaderTtsBar(
+                    playing = ttsPlayingState.value,
+                    currentText = ttsCurrentTextState.value,
+                    rate = config.ttsRate,
+                    sleepMinutes = ttsSleepMinutesState.intValue,
+                    palette = palette,
+                    onPrev = {
+                        ttsPlayingState.value = true
+                        js("window.MareaEpub.ttsPrev()")
+                    },
+                    onTogglePlay = { toggleTtsPlayPause() },
+                    onNext = {
+                        ttsPlayingState.value = true
+                        js("window.MareaEpub.ttsNext()")
+                    },
+                    onCycleRate = { cycleTtsRate() },
+                    onCycleSleepTimer = { cycleTtsSleepTimer() },
+                    onStop = { stopTtsInternal() },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            // 7. 文本选词浮动高亮条
+            if (selection != null && noteEdit == null && !showNavSheet) {
+                ReaderSelectionToolbar(
+                    palette = palette,
+                    onHighlight = { hex, style ->
+                        upsertAnnotation(selection.cfi, selection.text, "", hex, style)
+                        Toast.makeText(
+                            this@EpubReaderActivity,
+                            if (style == "underline") "已添加下划线" else "已添加高亮",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                    onOpenNote = {
+                        noteEditState.value = NoteEditRequest(
+                            cfi = selection.cfi,
+                            quoteText = selection.text,
+                            initialNote = "",
+                            initialColor = "#F7C948",
+                            initialStyle = "highlight",
+                            isExisting = false,
+                        )
+                    },
+                    onCopy = {
+                        copyToClipboard(selection.text)
+                        js("window.MareaEpub.clearSelection()")
+                    },
+                    onDismiss = { js("window.MareaEpub.clearSelection()") },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            // 8. 笔记编辑玻璃面板
+            if (noteEdit != null) {
+                ReaderNoteEditorPanel(
+                    quoteText = noteEdit.quoteText,
+                    initialNote = noteEdit.initialNote,
+                    initialColor = noteEdit.initialColor,
+                    initialStyle = noteEdit.initialStyle,
+                    isExisting = noteEdit.isExisting,
+                    palette = palette,
+                    onSave = { note, color, style ->
+                        upsertAnnotation(noteEdit.cfi, noteEdit.quoteText, note, color, style)
+                        noteEditState.value = null
+                        Toast.makeText(this@EpubReaderActivity, "笔记已保存", Toast.LENGTH_SHORT).show()
+                    },
+                    onDelete = if (noteEdit.isExisting) {
+                        {
+                            deleteAnnotation(noteEdit.cfi)
+                            noteEditState.value = null
+                            Toast.makeText(this@EpubReaderActivity, "已删除高亮", Toast.LENGTH_SHORT).show()
+                        }
+                    } else null,
+                    onCopyQuote = { copyToClipboard(noteEdit.quoteText) },
+                    onClose = { noteEditState.value = null },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            // 9. 精准进度跳转玻璃面板
+            if (showProgressJump) {
+                ReaderProgressJumpPanel(
+                    currentFraction = fractionState.floatValue,
+                    palette = palette,
+                    onJumpFraction = { f ->
+                        js("window.MareaEpub.goToFraction($f)")
+                        chromeState.value = false
+                    },
+                    onClose = { showProgressJump = false },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            // 10. 全文搜索玻璃面板（多结果列表）
             if (showSearch) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .shadow(16.dp, RoundedCornerShape(28.dp))
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(panelBg)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {}
-                        .padding(18.dp),
-                ) {
-                    TextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        label = "搜索本书",
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        Text(
-                            "取消", fontSize = 15.sp, color = panelSub,
-                            modifier = Modifier
-                                .clickable { showSearch = false }
-                                .padding(8.dp),
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Text(
-                            "搜索", fontSize = 15.sp, color = accent,
-                            modifier = Modifier
-                                .clickable {
-                                    showSearch = false
-                                    chromeState.value = false
-                                    js(
-                                        "window.MareaEpub.search(" +
-                                            "${JSONObject.quote(query)})",
-                                    )
-                                }
-                                .padding(8.dp),
-                        )
-                    }
-                }
+                ReaderSearchPanel(
+                    query = searchQuery,
+                    searching = searchingState.value,
+                    results = searchResultsState,
+                    palette = palette,
+                    onQueryChange = { searchQuery = it },
+                    onSearch = {
+                        if (searchQuery.isNotBlank()) {
+                            searchingState.value = true
+                            js("window.MareaEpub.search(${JSONObject.quote(searchQuery)})")
+                        }
+                    },
+                    onSelectResult = { res ->
+                        showSearch = false
+                        chromeState.value = false
+                        js("window.MareaEpub.goToCfi(${JSONObject.quote(res.cfi)})")
+                    },
+                    onClear = {
+                        searchResultsState.clear()
+                        js("window.MareaEpub.clearSearch()")
+                    },
+                    onClose = { showSearch = false },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
+
+            // 11. 阅读设置玻璃面板（对齐 Legado：外观 / 排版 / 更多）
             if (showSettings) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .shadow(16.dp, RoundedCornerShape(28.dp))
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(panelBg)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {}
-                        .padding(18.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Text("字号", fontSize = 15.sp, color = panelFg)
-                        Text(
-                            "A-", fontSize = 16.sp, color = accent,
-                            modifier = Modifier.clickable {
-                                fontSize = (fontSize - 1).coerceAtLeast(13)
-                                saveFont(fontSize)
-                                js("window.MareaEpub.setFontSize($fontSize)")
-                            },
-                        )
-                        Text("$fontSize", fontSize = 15.sp, color = panelFg)
-                        Text(
-                            "A+", fontSize = 16.sp, color = accent,
-                            modifier = Modifier.clickable {
-                                fontSize = (fontSize + 1).coerceAtMost(32)
-                                saveFont(fontSize)
-                                js("window.MareaEpub.setFontSize($fontSize)")
-                            },
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            "完成", fontSize = 15.sp, color = accent,
-                            modifier = Modifier.clickable { showSettings = false },
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Text(
-                            "净化", fontSize = 15.sp,
-                            color = if (purifyState.value) accent else panelSub,
-                            modifier = Modifier.clickable {
-                                purifyState.value = !purifyState.value
-                                getSharedPreferences(
-                                    "mafari_settings", Context.MODE_PRIVATE,
-                                ).edit()
-                                    .putBoolean("epub_purify", purifyState.value)
-                                    .apply()
-                                js(
-                                    "window.MareaEpub.setPurify(" +
-                                        "${purifyState.value})",
-                                )
-                            },
-                        )
-                        Text(
-                            "替换规则", fontSize = 15.sp, color = accent,
-                            modifier = Modifier.clickable {
-                                runCatching {
-                                    startActivity(
-                                        LegadoReaderHostActivity.rulesIntent(
-                                            this@EpubReaderActivity, space,
-                                        ),
-                                    )
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-            if (showToc) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(style.background)
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "目录",
-                            fontSize = 18.sp,
-                            color = style.foreground,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "关闭",
-                            fontSize = 15.sp,
-                            color = accent,
-                            modifier = Modifier.clickable { showToc = false },
-                        )
-                    }
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        items(tocState) { entry ->
-                            Text(
-                                text = entry.label,
-                                fontSize = 15.sp,
-                                color = style.foreground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        showToc = false
-                                        chromeState.value = false
-                                        js(
-                                            "window.MareaEpub.goToHref(" +
-                                                "${JSONObject.quote(entry.href)})",
-                                        )
-                                    }
-                                    .padding(
-                                        start = (entry.depth * 16).dp,
-                                        top = 10.dp,
-                                        bottom = 10.dp,
-                                    ),
+                ReaderSettingsPanel(
+                    config = config,
+                    visual = visual,
+                    purifyRuleCount = purifyRuleCountState.intValue,
+                    palette = palette,
+                    onUpdateConfig = { updateConfig(it) },
+                    onOpenReplaceRules = {
+                        runCatching {
+                            startActivity(
+                                LegadoReaderHostActivity.rulesIntent(
+                                    this@EpubReaderActivity, space,
+                                ),
                             )
                         }
-                    }
-                }
+                    },
+                    onResetTypography = { resetTypography() },
+                    onClose = { showSettings = false },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            // 12. 统一导航抽屉（目录 / 书签 / 笔记）
+            if (showNavSheet) {
+                ReaderNavigationSheet(
+                    bookTitle = titleState.value,
+                    currentChapter = chapterState.value,
+                    toc = tocState,
+                    bookmarks = bookmarksState,
+                    annotations = annotationsState,
+                    initialTab = navInitialTab,
+                    palette = palette,
+                    onJumpHref = { href ->
+                        showNavSheet = false
+                        chromeState.value = false
+                        js("window.MareaEpub.goToHref(${JSONObject.quote(href)})")
+                    },
+                    onJumpCfi = { cfi ->
+                        showNavSheet = false
+                        chromeState.value = false
+                        js("window.MareaEpub.goToCfi(${JSONObject.quote(cfi)})")
+                    },
+                    onAddBookmark = { toggleCurrentBookmark() },
+                    onDeleteBookmark = { deleteBookmark(it) },
+                    onEditAnnotation = { ann ->
+                        showNavSheet = false
+                        noteEditState.value = NoteEditRequest(
+                            cfi = ann.cfi,
+                            quoteText = ann.text,
+                            initialNote = ann.note,
+                            initialColor = ann.color,
+                            initialStyle = ann.style,
+                            isExisting = true,
+                        )
+                    },
+                    onDeleteAnnotation = { deleteAnnotation(it.cfi) },
+                    onClose = { showNavSheet = false },
+                )
             }
         }
-    }
-
-    private fun saveFont(size: Int) {
-        getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
-            .edit().putInt("epub_font_size", size).apply()
     }
 }
