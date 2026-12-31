@@ -29,6 +29,50 @@ const getViewport = (doc, viewport) => {
     return { width: 1000, height: 2000 }
 }
 
+const toHtmlSrcdoc = text => {
+    const trimmed = text.trimStart()
+    const looksXml = trimmed.startsWith('<?xml')
+        || /xmlns\s*=\s*["']http:\/\/www\.w3\.org\/1999\/xhtml["']/i.test(trimmed.slice(0, 1024))
+    if (!looksXml) {
+        return /^<!doctype\s/i.test(trimmed) ? text : `<!doctype html>\n${text}`
+    }
+    try {
+        const xdoc = new DOMParser().parseFromString(text, 'application/xhtml+xml')
+        if (xdoc.querySelector('parsererror') || !xdoc.documentElement) {
+            return `<!doctype html>\n${text.replace(/^<\?xml[^>]*\?>\s*/i, '')}`
+        }
+        if (xdoc.documentElement.localName === 'svg') {
+            return new XMLSerializer().serializeToString(xdoc.documentElement)
+        }
+        const hdoc = document.implementation.createHTMLDocument('')
+        for (const attr of Array.from(xdoc.documentElement.attributes)) {
+            if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue
+            try { hdoc.documentElement.setAttribute(attr.name, attr.value) } catch {}
+        }
+        const xHead = xdoc.head || xdoc.getElementsByTagNameNS('*', 'head')[0]
+        const xBody = xdoc.body || xdoc.getElementsByTagNameNS('*', 'body')[0]
+        if (xHead) {
+            hdoc.head.replaceChildren()
+            for (const node of Array.from(xHead.childNodes)) {
+                hdoc.head.appendChild(hdoc.importNode(node, true))
+            }
+        }
+        if (xBody) {
+            for (const attr of Array.from(xBody.attributes)) {
+                if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue
+                try { hdoc.body.setAttribute(attr.name, attr.value) } catch {}
+            }
+            hdoc.body.replaceChildren()
+            for (const node of Array.from(xBody.childNodes)) {
+                hdoc.body.appendChild(hdoc.importNode(node, true))
+            }
+        }
+        return '<!doctype html>\n' + hdoc.documentElement.outerHTML
+    } catch (e) {
+        return `<!doctype html>\n${text.replace(/^<\?xml[^>]*\?>\s*/i, '')}`
+    }
+}
+
 export class FixedLayout extends HTMLElement {
     static observedAttributes = ['zoom']
     #root = this.attachShadow({ mode: 'closed' })
@@ -92,7 +136,7 @@ export class FixedLayout extends HTMLElement {
         // navigation block as paginator.js — inject via srcdoc.
         let srcdoc = null
         if (src.startsWith('blob:')) {
-            try { srcdoc = await (await fetch(src)).text() } catch (e) { /* fall back */ }
+            try { srcdoc = toHtmlSrcdoc(await (await fetch(src)).text()) } catch (e) { /* fall back */ }
         }
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() =>

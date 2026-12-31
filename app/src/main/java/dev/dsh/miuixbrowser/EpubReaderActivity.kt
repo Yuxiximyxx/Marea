@@ -12,12 +12,16 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -161,7 +165,8 @@ class EpubReaderActivity : ComponentActivity() {
     private var lastSyncAt: Long = 0L
 
     private val titleState = mutableStateOf("")
-    private val chromeState = mutableStateOf(true)
+    // 菜单默认隐藏，点按屏幕中间唤出（对齐 Legado txt 阅读页）
+    private val chromeState = mutableStateOf(false)
     private val loadingState = mutableStateOf(true)
     private val fractionState = mutableFloatStateOf(0f)
     private val chapterState = mutableStateOf("")
@@ -258,9 +263,14 @@ class EpubReaderActivity : ComponentActivity() {
 
         setContent {
             val dark = isSystemInDarkTheme()
+            val style = remember { legadoReaderStyle() }
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !style.dark
+                isAppearanceLightNavigationBars = !style.dark
+            }
             val controller = remember { ThemeController(ColorSchemeMode.System) }
             MiuixTheme(controller = controller) {
-                EpubReaderScreen(dark = dark)
+                EpubReaderScreen(dark = dark, style = style)
             }
         }
     }
@@ -389,26 +399,32 @@ class EpubReaderActivity : ComponentActivity() {
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val resolved = runCatching {
             val dark = io.legado.app.help.config.ReadStyleResolver.isNightTheme()
-            val config = io.legado.app.help.config.ReadBookConfig.config
+            // 背景色/文字色归属当前样式 durConfig（shareLayout 开启时 config 是共享排版配置）
+            val colorConfig = io.legado.app.help.config.ReadBookConfig.durConfig
             val bg = io.legado.app.help.config.ReadStyleResolver
-                .currentBackground(config)
-            val bgCss = if (bg.type == 0 && bg.value.isNotBlank()) bg.value
-                else if (dark) "#000000" else "#EEEEEE"
+                .currentBackground(colorConfig)
+            val bgInt = if (bg.type == 0 && bg.value.isNotBlank()) {
+                runCatching { android.graphics.Color.parseColor(bg.value) }
+                    .getOrElse { if (dark) android.graphics.Color.BLACK else 0xFFEEEEEE.toInt() }
+            } else {
+                if (dark) android.graphics.Color.BLACK else 0xFFEEEEEE.toInt()
+            }
+            val bgCss = String.format("#%06X", 0xFFFFFF and bgInt)
             val fgInt = io.legado.app.help.config.ReadBookConfig.textColor
+            // Legado 的 lineSpacingExtra 存 10 倍行距倍率（默认 12 => 1.2x），
+            // 换算到 CSS line-height（默认 ~1.5）并随 Legado 行距设置线性缩放。
+            val lineHeight = (
+                io.legado.app.help.config.ReadBookConfig.lineSpacingExtra / 10.0 * 1.25
+                ).coerceIn(1.2, 3.0)
             ReaderStyle(
                 dark = dark,
-                background = Color(android.graphics.Color.parseColor(bgCss)),
+                background = Color(bgInt),
                 foreground = Color(fgInt),
                 backgroundCss = bgCss,
                 foregroundCss = String.format("#%06X", 0xFFFFFF and fgInt),
                 fontSize = io.legado.app.help.config.ReadBookConfig.textSize
                     .coerceIn(13, 32),
-                lineHeight = (
-                    io.legado.app.help.config.ReadBookConfig.textSize +
-                        io.legado.app.help.config.ReadBookConfig.lineSpacingExtra
-                    ).toDouble() /
-                    io.legado.app.help.config.ReadBookConfig.textSize
-                        .coerceAtLeast(1),
+                lineHeight = lineHeight,
             )
         }.getOrNull()
         if (resolved != null) return resolved
@@ -566,19 +582,27 @@ class EpubReaderActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun EpubReaderScreen(dark: Boolean) {
-        val style = remember { legadoReaderStyle() }
+    private fun EpubReaderScreen(dark: Boolean, style: ReaderStyle) {
         val readerDark = style.dark
         var showToc by remember { mutableStateOf(false) }
         var showSearch by remember { mutableStateOf(false) }
         var showSettings by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
+        var dragFraction by remember { mutableStateOf<Float?>(null) }
         var fontSize by remember {
             mutableIntStateOf(
                 getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
                     .getInt("epub_font_size", -1)
                     .takeIf { it > 0 } ?: style.fontSize,
             )
+        }
+        BackHandler(enabled = showToc || showSearch || showSettings || chromeState.value) {
+            when {
+                showToc -> showToc = false
+                showSearch -> showSearch = false
+                showSettings -> showSettings = false
+                else -> chromeState.value = false
+            }
         }
         val panelBg = if (readerDark) {
             Color(0xFF1C1C1E).copy(alpha = 0.82f)
@@ -588,6 +612,7 @@ class EpubReaderActivity : ComponentActivity() {
         val panelFg = if (readerDark) Color.White else Color(0xFF3E3D3B)
         val panelSub = panelFg.copy(alpha = 0.62f)
         val accent = if (readerDark) Color(0xFF8AB4F8) else Color(0xFF834E00)
+        val shownFraction = (dragFraction ?: fractionState.floatValue).coerceIn(0f, 1f)
         Box(
             Modifier
                 .fillMaxSize()
@@ -602,7 +627,10 @@ class EpubReaderActivity : ComponentActivity() {
                         )
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
             )
             if (loadingState.value) {
                 Text(
@@ -610,6 +638,21 @@ class EpubReaderActivity : ComponentActivity() {
                     fontSize = 15.sp,
                     color = style.foreground.copy(alpha = 0.7f),
                     modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            // 菜单或浮层展开时，点按正文空白区域收起菜单（不误触翻页）
+            if ((chromeState.value || showSearch || showSettings) && !showToc) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            showSearch = false
+                            showSettings = false
+                            chromeState.value = false
+                        },
                 )
             }
             // 信息角标：左下章节、右下页码百分比（同 Legado 页脚）
@@ -635,7 +678,7 @@ class EpubReaderActivity : ComponentActivity() {
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = "${(fractionState.floatValue * 100).toInt()}%",
+                        text = "${(shownFraction * 100).toInt()}%",
                         fontSize = 12.sp,
                         color = style.foreground.copy(alpha = 0.62f),
                     )
@@ -671,6 +714,10 @@ class EpubReaderActivity : ComponentActivity() {
                                 else Color.Black.copy(alpha = 0.08f),
                                 RoundedCornerShape(22.dp),
                             )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {}
                             .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
@@ -705,6 +752,10 @@ class EpubReaderActivity : ComponentActivity() {
                             else Color.Black.copy(alpha = 0.06f),
                             RoundedCornerShape(28.dp),
                         )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {}
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                 ) {
                     Row(
@@ -716,7 +767,7 @@ class EpubReaderActivity : ComponentActivity() {
                             fontSize = 13.sp,
                             color = accent,
                             modifier = Modifier.clickable {
-                                js("window.MareaEpub.prev()")
+                                js("window.MareaEpub.prevSection()")
                             },
                         )
                         Box(
@@ -729,6 +780,27 @@ class EpubReaderActivity : ComponentActivity() {
                                             .coerceIn(0f, 1f)
                                         js("window.MareaEpub.goToFraction($f)")
                                     }
+                                }
+                                .pointerInput(Unit) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { offset ->
+                                            dragFraction = (offset.x / size.width)
+                                                .coerceIn(0f, 1f)
+                                        },
+                                        onHorizontalDrag = { change, _ ->
+                                            change.consume()
+                                            dragFraction = (change.position.x / size.width)
+                                                .coerceIn(0f, 1f)
+                                        },
+                                        onDragEnd = {
+                                            val f = dragFraction
+                                            dragFraction = null
+                                            if (f != null) {
+                                                js("window.MareaEpub.goToFraction($f)")
+                                            }
+                                        },
+                                        onDragCancel = { dragFraction = null },
+                                    )
                                 },
                             contentAlignment = Alignment.CenterStart,
                         ) {
@@ -741,18 +813,14 @@ class EpubReaderActivity : ComponentActivity() {
                             )
                             Box(
                                 Modifier
-                                    .fillMaxWidth(
-                                        fractionState.floatValue.coerceIn(0f, 1f),
-                                    )
+                                    .fillMaxWidth(shownFraction)
                                     .height(4.dp)
                                     .clip(RoundedCornerShape(2.dp))
                                     .background(accent),
                             )
                             Box(
                                 Modifier
-                                    .fillMaxWidth(
-                                        fractionState.floatValue.coerceIn(0f, 1f),
-                                    )
+                                    .fillMaxWidth(shownFraction)
                                     .height(14.dp),
                                 contentAlignment = Alignment.CenterEnd,
                             ) {
@@ -770,7 +838,7 @@ class EpubReaderActivity : ComponentActivity() {
                             fontSize = 13.sp,
                             color = accent,
                             modifier = Modifier.clickable {
-                                js("window.MareaEpub.next()")
+                                js("window.MareaEpub.nextSection()")
                             },
                         )
                     }
@@ -817,6 +885,10 @@ class EpubReaderActivity : ComponentActivity() {
                         .shadow(16.dp, RoundedCornerShape(28.dp))
                         .clip(RoundedCornerShape(28.dp))
                         .background(panelBg)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {}
                         .padding(18.dp),
                 ) {
                     TextField(
@@ -863,6 +935,10 @@ class EpubReaderActivity : ComponentActivity() {
                         .shadow(16.dp, RoundedCornerShape(28.dp))
                         .clip(RoundedCornerShape(28.dp))
                         .background(panelBg)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {}
                         .padding(18.dp),
                 ) {
                     Row(

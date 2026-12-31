@@ -20,16 +20,30 @@ let sawLoad = false
 let sawRelocate = false
 
 const css = () => `
-    html { color-scheme: ${dark ? 'dark' : 'light'}; font-size: ${fontSize}px; }
+    html {
+        color-scheme: ${dark ? 'dark' : 'light'};
+        font-size: ${fontSize}px !important;
+    }
     html, body {
         background: ${readerStyle.background} !important;
+        background-color: ${readerStyle.background} !important;
         color: ${readerStyle.foreground} !important;
     }
-    body { font-family: sans-serif; }
-    h1, h2, h3, h4, h5, h6 { color: ${readerStyle.foreground} !important; line-height: 1.35; }
-    a:link { color: ${dark ? '#8ab4f8' : '#834e00'} !important; }
+    body, body *:not(a):not(a *):not(svg):not(svg *) {
+        color: ${readerStyle.foreground} !important;
+        background-color: transparent !important;
+    }
+    body {
+        font-family: sans-serif;
+        line-height: ${readerStyle.lineHeight} !important;
+    }
+    h1, h2, h3, h4, h5, h6 {
+        color: ${readerStyle.foreground} !important;
+        line-height: 1.35 !important;
+    }
+    a, a * { color: ${dark ? '#8ab4f8' : '#834e00'} !important; }
     p, li, blockquote, dd {
-        line-height: ${readerStyle.lineHeight};
+        line-height: ${readerStyle.lineHeight} !important;
         text-align: justify;
         margin-top: 0;
         margin-bottom: 0.35em;
@@ -138,10 +152,6 @@ async function open(name, cfi, initialFraction) {
         const file = new File([blob], name || 'book.epub')
         view = document.createElement('foliate-view')
         document.body.append(view)
-        // Legado-like page margins (its reader pads content ~16px sides
-        // with header/footer bands); foliate defaults are wider.
-        view.renderer?.setAttribute?.('margin', '30')
-        view.renderer?.setAttribute?.('gap', '6%')
         view.addEventListener('relocate', e => {
             sawRelocate = true
             const d = e.detail ?? {}
@@ -159,15 +169,30 @@ async function open(name, cfi, initialFraction) {
             if (!doc) return
             try { purifyDoc(doc) } catch (err) { /* 单章净化失败不挡阅读 */ }
             doc.addEventListener('click', ev => {
-                const w = doc.documentElement?.clientWidth || window.innerWidth
-                const x = ev.clientX / Math.max(w, 1)
+                if (ev.target?.closest?.('a[href]')) return
+                // Translate iframe-local clientX into outer viewport X so
+                // multi-page columnized chapters (where iframe width = N * pageWidth)
+                // still map left/center/right taps accurately on page 2+.
+                const frameRect = doc.defaultView?.frameElement?.getBoundingClientRect?.()
+                const viewportX = (frameRect?.left ?? 0) + ev.clientX
+                const viewportW = window.innerWidth || doc.documentElement?.clientWidth || 1
+                const x = viewportX / Math.max(viewportW, 1)
                 if (x < 0.3) view.prev()
                 else if (x > 0.7) view.next()
                 else emit({ type: 'tap-center' })
             })
         })
+        // Fallback tap handler for clicks on top/bottom margin bands outside the iframe
+        view.addEventListener('click', ev => {
+            const x = ev.clientX / Math.max(window.innerWidth || 1, 1)
+            if (x < 0.3) view.prev()
+            else if (x > 0.7) view.next()
+            else emit({ type: 'tap-center' })
+        })
         await view.open(file)
-        view.renderer?.setAttribute?.('margin', '30')
+        // Legado-like page margins (must include CSS unit 'px'; unitless
+        // breaks paginator's CSS grid-template-rows minmax() and collapses height to 0).
+        view.renderer?.setAttribute?.('margin', '36px')
         view.renderer?.setAttribute?.('gap', '6%')
         applyStyle()
         emit({
@@ -211,10 +236,16 @@ window.MareaEpub = {
     },
     next: () => view?.next(),
     prev: () => view?.prev(),
+    nextSection: () => view?.renderer?.nextSection?.() ?? view?.next(),
+    prevSection: () => view?.renderer?.prevSection?.() ?? view?.prev(),
     goToHref: href => { view?.goTo(href)?.catch?.(() => {}) },
     goToFraction: f => { view?.goToFraction(f)?.catch?.(() => {}) },
     setFontSize: size => { fontSize = size; applyStyle() },
     setDark: isDark => { dark = !!isDark; applyStyle() },
+    setStyle: style => {
+        if (style) readerStyle = { ...readerStyle, ...style }
+        applyStyle()
+    },
     search: async query => {
         if (!view || !query) return
         try {

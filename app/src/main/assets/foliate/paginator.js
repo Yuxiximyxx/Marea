@@ -207,6 +207,58 @@ const setStylesImportant = (el, styles) => {
     for (const [k, v] of Object.entries(styles)) style.setProperty(k, v, 'important')
 }
 
+// Marea patch (v1.13.4): XMLSerializer outputs self-closing XHTML tags
+// (<title/>, <div/>, <script/>, <style/>, <a/>). Feeding raw XHTML into
+// iframe.srcdoc parses it as HTML5, where <title/> / <script/> / <style/>
+// swallow the rest of the document and leave <body> empty. Convert XHTML
+// via DOMParser -> HTMLDocument -> outerHTML so non-void tags serialize
+// with explicit closing tags, and always prepend <!doctype html> for
+// standards mode.
+const toHtmlSrcdoc = text => {
+    const trimmed = text.trimStart()
+    const looksXml = trimmed.startsWith('<?xml')
+        || /xmlns\s*=\s*["']http:\/\/www\.w3\.org\/1999\/xhtml["']/i.test(trimmed.slice(0, 1024))
+    if (!looksXml) {
+        return /^<!doctype\s/i.test(trimmed) ? text : `<!doctype html>\n${text}`
+    }
+    try {
+        const xdoc = new DOMParser().parseFromString(text, 'application/xhtml+xml')
+        if (xdoc.querySelector('parsererror') || !xdoc.documentElement) {
+            return `<!doctype html>\n${text.replace(/^<\?xml[^>]*\?>\s*/i, '')}`
+        }
+        if (xdoc.documentElement.localName === 'svg') {
+            const svg = new XMLSerializer().serializeToString(xdoc.documentElement)
+            return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;}svg{display:block;width:100%;height:100%;}</style></head><body>${svg}</body></html>`
+        }
+        const hdoc = document.implementation.createHTMLDocument('')
+        for (const attr of Array.from(xdoc.documentElement.attributes)) {
+            if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue
+            try { hdoc.documentElement.setAttribute(attr.name, attr.value) } catch {}
+        }
+        const xHead = xdoc.head || xdoc.getElementsByTagNameNS('*', 'head')[0]
+        const xBody = xdoc.body || xdoc.getElementsByTagNameNS('*', 'body')[0]
+        if (xHead) {
+            hdoc.head.replaceChildren()
+            for (const node of Array.from(xHead.childNodes)) {
+                hdoc.head.appendChild(hdoc.importNode(node, true))
+            }
+        }
+        if (xBody) {
+            for (const attr of Array.from(xBody.attributes)) {
+                if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue
+                try { hdoc.body.setAttribute(attr.name, attr.value) } catch {}
+            }
+            hdoc.body.replaceChildren()
+            for (const node of Array.from(xBody.childNodes)) {
+                hdoc.body.appendChild(hdoc.importNode(node, true))
+            }
+        }
+        return '<!doctype html>\n' + hdoc.documentElement.outerHTML
+    } catch (e) {
+        return `<!doctype html>\n${text.replace(/^<\?xml[^>]*\?>\s*/i, '')}`
+    }
+}
+
 class View {
     #observer = new ResizeObserver(() => this.expand())
     #element = document.createElement('div')
@@ -261,7 +313,7 @@ class View {
         // remain blocked by CSP + sandbox (no allow-scripts).
         let srcdoc = null
         if (src.startsWith('blob:')) {
-            try { srcdoc = await (await fetch(src)).text() } catch (e) { /* fall back to src */ }
+            try { srcdoc = toHtmlSrcdoc(await (await fetch(src)).text()) } catch (e) { /* fall back to src */ }
         }
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() =>
@@ -377,6 +429,7 @@ class View {
     expand() {
         const { documentElement } = this.document
         if (this.#column) {
+            if (!this.#size || this.#size <= 0) return
             const side = this.#vertical ? 'height' : 'width'
             const otherSide = this.#vertical ? 'width' : 'height'
             const contentRect = this.#contentRange.getBoundingClientRect()
@@ -386,7 +439,7 @@ class View {
             const contentStart = this.#vertical ? 0
                 : this.#rtl ? rootRect.right - contentRect.right : contentRect.left - rootRect.left
             const contentSize = contentStart + contentRect[side]
-            const pageCount = Math.ceil(contentSize / this.#size)
+            const pageCount = Math.max(1, Math.ceil(contentSize / this.#size))
             const expandedSize = pageCount * this.#size
             this.#element.style.padding = '0'
             this.#iframe.style[side] = `${expandedSize}px`
@@ -646,14 +699,23 @@ export class Paginator extends HTMLElement {
                 this.render()
                 break
             case 'gap':
-            case 'margin':
-            case 'max-block-size':
             case 'max-column-count':
                 this.#top.style.setProperty('--_' + name, value)
                 break
+            case 'margin':
+            case 'max-block-size':
+                // Bare numeric length breaks CSS grid-template-rows minmax()
+                this.#top.style.setProperty(
+                    '--_' + name,
+                    /^\d+(\.\d+)?$/.test(value ?? '') ? `${value}px` : value,
+                )
+                break
             case 'max-inline-size':
                 // needs explicit `render()` as it doesn't necessarily resize
-                this.#top.style.setProperty('--_' + name, value)
+                this.#top.style.setProperty(
+                    '--_' + name,
+                    /^\d+(\.\d+)?$/.test(value ?? '') ? `${value}px` : value,
+                )
                 this.render()
                 break
         }
