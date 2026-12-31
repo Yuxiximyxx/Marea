@@ -2,6 +2,7 @@ package dev.dsh.miuixbrowser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -234,6 +235,7 @@ class BrowserTab(private val appContext: Context) {
     fun applyIncognito(value: Boolean) {
         if (incognito == value) return
         incognito = value
+        Autofill.apply(webView, autofillEnabled && !value)
         syncUserScripts()
         // Cookie 开关是进程级的，不能在这里改；改为在该标签成为当前标签时由 applyPrivacy 设置
     }
@@ -339,7 +341,21 @@ class BrowserTab(private val appContext: Context) {
     /** 记录历史 */
     var onVisited: ((url: String, title: String) -> Unit)? = null
 
-    val webView: WebView = WebView(appContext)
+    /**
+     * WebView 的 Context 包装：平时是 appContext（标签页活得比 Activity 久），
+     * 附着到窗口时由界面换成 Activity、分离时换回。系统自动填充的会话与
+     * 数据集选择器依赖 Activity 上下文，纯 appContext 下常弹不出来。
+     */
+    val webViewContext = MutableContextWrapper(appContext)
+
+    val webView: WebView = WebView(webViewContext)
+
+    /** 系统自动填充开关（设置注入，默认开）；无痕标签恒关闭 */
+    var autofillEnabled: Boolean = readAutofillEnabled(appContext)
+        set(value) {
+            field = value
+            Autofill.apply(webView, value && !incognito)
+        }
 
     /** 指纹保护：按 origin 注册 document-start 脚本（见 FingerprintInjector / docs/FINGERPRINT.md）。 */
     private val fpInjector = FingerprintInjector(webView)
@@ -655,6 +671,7 @@ class BrowserTab(private val appContext: Context) {
     private var adblockDocStart = false
 
     private fun initWebView() {
+        Autofill.apply(webView, autofillEnabled && !incognito)
         // 原生滚动回调（API 23+）：底栏收起 / 展开由滚动事件唤醒，不再靠定时轮询
         webView.setOnScrollChangeListener { _, _, _, _, _ -> scrollSignal.trySend(Unit) }
         runCatching { webView.addJavascriptInterface(AdBlockBridge { !incognito || adblockInIncognito }, "MafariAdblock") }
@@ -789,6 +806,10 @@ class BrowserTab(private val appContext: Context) {
             }
 
             override fun onPageFinished(view: WebView, pageUrl: String?) {
+                // 系统自动填充：给登录表单补 autocomplete 标注（无痕不注入）
+                if (autofillEnabled && !incognito) {
+                    view.evaluateJavascript(Autofill.ANNOTATE_JS, null)
+                }
                 if (!parked) pageUrl?.let { url = it }
                 loading = false
                 progress = 1f

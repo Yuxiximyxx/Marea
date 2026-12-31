@@ -273,7 +273,7 @@ fun SettingsScreen(
                     )
                 }
 
-                Box(Modifier.onGloballyPositioned { groupOffsets[3] = it.positionInParent().y }) { GroupTitle("隐私与安全") }
+                Box(Modifier.onGloballyPositioned { groupOffsets[3] = it.positionInParent().y }) { GroupTitle("隐私与安全", help = "系统自动填充：网页登录框交给系统选定的密码管理器（如 Monica / Keyguard）填充与保存，Marea 本身不保存任何密码；无痕标签不会触发填充。需先在系统设置里把该管理器设为自动填充服务。") }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -295,6 +295,12 @@ fun SettingsScreen(
                         title = "隐私模式",
                         summary = "独立空间，口令进入",
                         onClick = onOpenPrivacy,
+                    )
+                    AppSwitchPreference(
+                        title = "系统自动填充",
+                        summary = if (settings.autofillEnabled) "已开启" else "已关闭",
+                        checked = settings.autofillEnabled,
+                        onCheckedChange = { settings.updateAutofillEnabled(it) },
                     )
                     SettingsRow(
                         title = "隐私增强保护",

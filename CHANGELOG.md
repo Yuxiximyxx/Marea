@@ -2,6 +2,13 @@
 
 发版时在对应版本下追加条目；GitHub Release 正文读取本文件该版本小节。
 
+## [1.12.0] - 2026-12-31
+
+### 系统自动填充
+
+- 网页登录框接入系统 Autofill：由系统选定的密码管理器（如 Monica / Keyguard）填充与保存，Marea 本身不保存任何密码。设置「隐私与安全 → 系统自动填充」可开关，默认开启；无痕标签不会触发填充。
+- WebView 附着时切换为 Activity 上下文并标注 importantForAutofill；页面加载后给登录表单补 autocomplete 标注（用户名 / 邮箱 / 当前密码 / 新密码），站点没写或写了 autocomplete=off 也能被管理器识别。
+
 ## [1.11.0] - 2026-12-30
 
 ### AI 配置新增腾讯 TokenHub

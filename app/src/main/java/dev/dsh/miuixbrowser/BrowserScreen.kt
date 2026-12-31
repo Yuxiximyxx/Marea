@@ -1147,7 +1147,7 @@ fun BrowserScreen(
             ) {
                 key(tab.id) {
                     AndroidView(
-                        factory = { _ ->
+                        factory = { ctx ->
                             // AndroidView.factory 接收的是 Context，而不是 View。
                             // 这里返回已经由 BrowserTab 持有的内容视图（WebView）。
                             tab.webView.apply {
@@ -1157,17 +1157,22 @@ fun BrowserScreen(
                                 )
                                 // Insets 只在 View 首次附着时请求一次。不要在每次 Compose
                                 // factory/update 中重复 requestLayout。
+                                // 系统自动填充需要 Activity 上下文：附着时把 WebView 的
+                                // MutableContextWrapper 换成 Activity，分离时换回
+                                // applicationContext，避免标签页持有已销毁的 Activity。
+                                val appCtx = ctx.applicationContext
+                                addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                                    override fun onViewAttachedToWindow(v: android.view.View) {
+                                        tab.webViewContext.baseContext = ctx
+                                        androidx.core.view.ViewCompat.requestApplyInsets(v)
+                                    }
+                                    override fun onViewDetachedFromWindow(v: android.view.View) {
+                                        tab.webViewContext.baseContext = appCtx
+                                    }
+                                })
                                 if (isAttachedToWindow) {
+                                    tab.webViewContext.baseContext = ctx
                                     androidx.core.view.ViewCompat.requestApplyInsets(this)
-                                } else {
-                                    val target = this
-                                    addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
-                                        override fun onViewAttachedToWindow(v: android.view.View) {
-                                            v.removeOnAttachStateChangeListener(this)
-                                            androidx.core.view.ViewCompat.requestApplyInsets(target)
-                                        }
-                                        override fun onViewDetachedFromWindow(v: android.view.View) = Unit
-                                    })
                                 }
                             }
                         },
@@ -1539,6 +1544,10 @@ fun BrowserScreen(
 
     LaunchedEffect(settings.sameSiteNewTab, state.tabs.size) {
         state.tabs.forEach { it.sameSiteNewTab = settings.sameSiteNewTab }
+    }
+
+    LaunchedEffect(settings.autofillEnabled, state.tabs.size) {
+        state.tabs.forEach { it.autofillEnabled = settings.autofillEnabled }
     }
 
     // Sheet 打开期间，页面（重新）加载完成后刷新脚本列表；停用时保留旧列表（仅置灰）

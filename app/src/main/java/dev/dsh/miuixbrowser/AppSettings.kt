@@ -48,6 +48,13 @@ fun readHomeMode(context: Context): Int =
     context.getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
         .getInt(PREF_HOME_MODE, HOME_MODE_DEFAULT).coerceIn(HOME_MODE_DEFAULT, HOME_MODE_CUSTOM)
 
+const val PREF_AUTOFILL = "autofill_enabled"
+
+/** BrowserTab / WebAppActivity 没有 AppSettings 实例时直接读（默认开） */
+fun readAutofillEnabled(context: Context): Boolean =
+    context.getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
+        .getBoolean(PREF_AUTOFILL, true)
+
 fun readHomeCustomUrl(context: Context): String =
     context.getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
         .getString(PREF_HOME_CUSTOM_URL, "").orEmpty()
@@ -341,6 +348,15 @@ class AppSettings(context: Context) {
         WallpaperBlurCache.clear(appContext)
         wallpaperVersion++
         prefs.edit().putString(KEY_WALL, uri).apply()
+    }
+
+    /** 系统自动填充：网页登录框交给系统密码管理器填充（默认开；无痕标签恒不填充） */
+    var autofillEnabled by mutableStateOf(prefs.getBoolean(PREF_AUTOFILL, true))
+        private set
+
+    fun updateAutofillEnabled(enabled: Boolean) {
+        autofillEnabled = enabled
+        prefs.edit().putBoolean(PREF_AUTOFILL, enabled).apply()
     }
 
     /** 网页 window.open / target=_blank 打开的同站链接是否新开标签页（默认关：在当前标签打开） */

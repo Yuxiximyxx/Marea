@@ -255,6 +255,8 @@ class WebAppActivity : ComponentActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
+        // 系统自动填充（轻应用 WebView 本就是 Activity 上下文）
+        Autofill.apply(webView, settings.autofillEnabled)
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -289,6 +291,9 @@ class WebAppActivity : ComponentActivity() {
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
+                if (settings.autofillEnabled) {
+                    view.evaluateJavascript(Autofill.ANNOTATE_JS, null)
+                }
                 progress.visibility = View.GONE
                 injectMissingUserScripts(view)
                 if (!cosmeticDocStart) view.evaluateJavascript(AdBlock.COSMETIC_JS, null)
