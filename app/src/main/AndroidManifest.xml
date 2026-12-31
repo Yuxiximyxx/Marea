@@ -462,6 +462,13 @@
             </intent-filter>
         </activity>
 
+        <!-- v1.13.0：foliate-js epub 阅读页（并行接入，Legado 兜底） -->
+        <activity
+            android:name=".EpubReaderActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density|fontScale"
+            android:theme="@style/Theme.MiuixBrowser" />
+
         <!-- 实验分支 exp.4：Legado 的 AppCompat 系 Activity 主题定版。
              legado 库清单里下列 Activity 未单独配主题，在原工程继承其 application
              主题 Base.AppTheme（Material3→AppCompat 桥，满足 AppCompatDelegate 检查）；

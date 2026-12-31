@@ -55,6 +55,16 @@ fun readAutofillEnabled(context: Context): Boolean =
     context.getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
         .getBoolean(PREF_AUTOFILL, true)
 
+const val EPUB_ENGINE_FOLIATE = 0
+const val EPUB_ENGINE_LEGADO = 1
+const val PREF_EPUB_ENGINE = "epub_engine"
+
+/** epub 引擎：0 foliate（默认）/ 1 Legado 兜底；MOBI/AZW3/FB2/CBZ 恒 foliate */
+fun readEpubEngine(context: Context): Int =
+    context.getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
+        .getInt(PREF_EPUB_ENGINE, EPUB_ENGINE_FOLIATE)
+        .coerceIn(EPUB_ENGINE_FOLIATE, EPUB_ENGINE_LEGADO)
+
 fun readHomeCustomUrl(context: Context): String =
     context.getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
         .getString(PREF_HOME_CUSTOM_URL, "").orEmpty()
@@ -357,6 +367,18 @@ class AppSettings(context: Context) {
     fun updateAutofillEnabled(enabled: Boolean) {
         autofillEnabled = enabled
         prefs.edit().putBoolean(PREF_AUTOFILL, enabled).apply()
+    }
+
+    /** epub 引擎：foliate 默认 / Legado 兜底（v1.13.0） */
+    var epubEngine by mutableStateOf(
+        prefs.getInt(PREF_EPUB_ENGINE, EPUB_ENGINE_FOLIATE)
+            .coerceIn(EPUB_ENGINE_FOLIATE, EPUB_ENGINE_LEGADO),
+    )
+        private set
+
+    fun updateEpubEngine(engine: Int) {
+        epubEngine = engine.coerceIn(EPUB_ENGINE_FOLIATE, EPUB_ENGINE_LEGADO)
+        prefs.edit().putInt(PREF_EPUB_ENGINE, epubEngine).apply()
     }
 
     /** 网页 window.open / target=_blank 打开的同站链接是否新开标签页（默认关：在当前标签打开） */

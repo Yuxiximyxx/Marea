@@ -581,9 +581,15 @@ fun BrowserScreen(
                 )
             }
             runCatching {
+                val name = runCatching {
+                    context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                        val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+                    }
+                }.getOrNull()
                 context.startActivity(
-                    LegadoReaderHostActivity.intent(
-                        context, uri, null,
+                    EpubRouting.intentFor(
+                        context, uri, name,
                         if (PrivacyMode.active) 1 else 0,
                     ),
                 )
@@ -1853,7 +1859,7 @@ fun BrowserScreen(
                             MenuAction.AddToDesktop -> ShortcutHelper.addToDesktop(context, scope, tab)
                             MenuAction.Home -> state.goHome(tab)
                             MenuAction.Downloads -> pushPage(AppRoute.Downloads)
-                            MenuAction.OpenFile -> txtPickerLauncher.launch(arrayOf("text/plain", "application/epub+zip"))
+                            MenuAction.OpenFile -> txtPickerLauncher.launch(EpubRouting.PICKER_TYPES)
                             MenuAction.Bookshelf -> {
                                 // 书架入口走 Legado 自家主界面（v1.9.1 起 Marea 自有
                                 // TXT 阅读器/书架已删除，阅读统一 Legado；打开书架前

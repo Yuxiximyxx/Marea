@@ -106,6 +106,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     var showUa by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
+    var showEpubEngine by remember { mutableStateOf(false) }
     var showWallpaper by remember { mutableStateOf(false) }
     var showPermSheet by remember { mutableStateOf(false) }
     var showHomeSheet by remember { mutableStateOf(false) }
@@ -341,6 +342,15 @@ fun SettingsScreen(
                         onClick = onOpenScripts,
                     )
                     SettingsRow(
+                        title = "epub 引擎",
+                        summary = if (settings.epubEngine == EPUB_ENGINE_FOLIATE) {
+                            "foliate（默认）· MOBI/AZW3/FB2/CBZ 亦可打开"
+                        } else {
+                            "Legado（兜底）"
+                        },
+                        onClick = { showEpubEngine = true },
+                    )
+                    SettingsRow(
                         title = "链接分发",
                         summary = if (LinkDispatch.enabled) {
                             "已开启 · " + LinkDispatch.enabledRuleCount() + " 条规则启用 · 命中链接自动送目标应用"
@@ -467,6 +477,17 @@ fun SettingsScreen(
                     settings.updateUserAgent(it)
                     onApplyUserAgent(it)
                     showUa = false
+                },
+            )
+
+            EpubEngineSheet(
+                show = showEpubEngine,
+                current = settings.epubEngine,
+                backdrop = if (glass) backdrop else null,
+                onDismiss = { showEpubEngine = false },
+                onPick = {
+                    settings.updateEpubEngine(it)
+                    showEpubEngine = false
                 },
             )
 
@@ -1214,6 +1235,61 @@ private fun uaSummary(ua: String): String = when {
 }
 
 @Composable
+@Composable
+private fun EpubEngineSheet(
+    show: Boolean,
+    current: Int,
+    backdrop: top.yukonga.miuix.kmp.blur.Backdrop?,
+    onDismiss: () -> Unit,
+    onPick: (Int) -> Unit,
+) {
+    AppBottomSheet(
+        show = show,
+        title = "epub 引擎",
+        backdrop = backdrop,
+        onDismissRequest = onDismiss,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 28.dp)) {
+            listOf(
+                EPUB_ENGINE_FOLIATE to "foliate（默认）",
+                EPUB_ENGINE_LEGADO to "Legado（兜底）",
+            ).forEach { (engine, label) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPick(engine) }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 16.sp,
+                        color = if (engine == current) {
+                            MiuixTheme.colorScheme.primary
+                        } else {
+                            MiuixTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (engine == current) {
+                        Icon(
+                            imageVector = MiuixIcons.Basic.Check,
+                            contentDescription = "已选中",
+                            tint = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+            Text(
+                text = "foliate 排版与分页更强，打开失败会自动回退 Legado；MOBI/AZW3/FB2/CBZ 恒用 foliate。",
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
+}
+
 private fun SearchSheet(
     show: Boolean,
     current: Int,
