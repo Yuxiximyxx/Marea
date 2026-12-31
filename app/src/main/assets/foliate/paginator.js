@@ -252,8 +252,22 @@ class View {
     }
     async load(src, afterLoad, beforeRender) {
         if (typeof src !== 'string') throw new Error(`${src} is not string`)
-        return new Promise(resolve => {
+        // Marea patch (v1.13.3): some Android WebViews block iframe
+        // navigation to host-created blob: URLs; the load event then never
+        // fires and the reader stays blank. Fetch the chapter text in the
+        // shell document and inject it via srcdoc instead. The srcdoc
+        // document inherits the shell origin/CSP, so blob: subresources
+        // (images, stylesheets, fonts) still resolve, while book scripts
+        // remain blocked by CSP + sandbox (no allow-scripts).
+        let srcdoc = null
+        if (src.startsWith('blob:')) {
+            try { srcdoc = await (await fetch(src)).text() } catch (e) { /* fall back to src */ }
+        }
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() =>
+                reject(new Error('section load timeout')), 15000)
             this.#iframe.addEventListener('load', () => {
+                clearTimeout(timer)
                 const doc = this.document
                 afterLoad?.(doc)
 
@@ -279,7 +293,8 @@ class View {
 
                 resolve()
             }, { once: true })
-            this.#iframe.src = src
+            if (srcdoc != null) this.#iframe.srcdoc = srcdoc
+            else this.#iframe.src = src
         })
     }
     render(layout) {

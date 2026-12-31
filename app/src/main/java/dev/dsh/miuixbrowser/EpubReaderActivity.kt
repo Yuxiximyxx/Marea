@@ -15,7 +15,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +46,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,7 +63,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.glass.Book
+import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
+import top.yukonga.miuix.kmp.icon.glass.Search
+import top.yukonga.miuix.kmp.icon.glass.Settings
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -145,6 +164,7 @@ class EpubReaderActivity : ComponentActivity() {
     private val chromeState = mutableStateOf(true)
     private val loadingState = mutableStateOf(true)
     private val fractionState = mutableFloatStateOf(0f)
+    private val chapterState = mutableStateOf("")
     private val tocState = mutableStateListOf<TocEntry>()
     // 替换净化（v1.13.1）：默认跟随 Legado 规则启用状态（开关默认开，
     // 只跑已启用规则）；用户关掉后记住选择。
@@ -304,15 +324,20 @@ class EpubReaderActivity : ComponentActivity() {
             ?.takeIf { it.isNotBlank() }
             // 旧版按 uri 存的进度兜底读一次
             ?: progressPrefs().getString(bookUri.toString(), "") ?: ""
-        val font = getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
-            .getInt("epub_font_size", 18)
-        val dark = resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val style = legadoReaderStyle()
+        val savedFont = getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
+            .getInt("epub_font_size", -1)
+        val font = if (savedFont > 0) savedFont else style.fontSize
+        val styleJson = JSONObject()
+            .put("background", style.backgroundCss)
+            .put("foreground", style.foregroundCss)
+            .put("lineHeight", style.lineHeight)
+            .toString()
         js(
             "window.MareaEpub.open(" +
                 "${JSONObject.quote(bookName)}, ${JSONObject.quote(cfi)}, " +
-                "$font, $dark, $rulesJson, ${purifyState.value}, $initialFraction)",
+                "$font, ${style.dark}, $rulesJson, ${purifyState.value}, " +
+                "$initialFraction, $styleJson)",
         )
     }
 
@@ -340,6 +365,61 @@ class EpubReaderActivity : ComponentActivity() {
             Toast.makeText(this, "打开失败：$reason", Toast.LENGTH_LONG).show()
         }
         finish()
+    }
+
+    private data class ReaderStyle(
+        val dark: Boolean,
+        val background: Color,
+        val foreground: Color,
+        val backgroundCss: String,
+        val foregroundCss: String,
+        val fontSize: Int,
+        val lineHeight: Double,
+    )
+
+    /**
+     * 与 Legado txt 阅读页同源的样式：直接读 Legado 当前阅读配置
+     * （夜间判定、背景色、文字色、字号、行距），foliate 页不再自成
+     * 一套白底。Legado 配置未初始化（外部直接打开）时回落系统深浅 +
+     * Legado 默认值（字号 20、行距额外 12、夜底 #000 / 日底 #EEE）。
+     */
+    private fun legadoReaderStyle(): ReaderStyle {
+        val systemDark = resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val resolved = runCatching {
+            val dark = io.legado.app.help.config.ReadStyleResolver.isNightTheme()
+            val config = io.legado.app.help.config.ReadBookConfig.config
+            val bg = io.legado.app.help.config.ReadStyleResolver
+                .currentBackground(config)
+            val bgCss = if (bg.type == 0 && bg.value.isNotBlank()) bg.value
+                else if (dark) "#000000" else "#EEEEEE"
+            val fgInt = io.legado.app.help.config.ReadBookConfig.textColor
+            ReaderStyle(
+                dark = dark,
+                background = Color(android.graphics.Color.parseColor(bgCss)),
+                foreground = Color(fgInt),
+                backgroundCss = bgCss,
+                foregroundCss = String.format("#%06X", 0xFFFFFF and fgInt),
+                fontSize = io.legado.app.help.config.ReadBookConfig.textSize
+                    .coerceIn(13, 32),
+                lineHeight = (
+                    io.legado.app.help.config.ReadBookConfig.textSize +
+                        io.legado.app.help.config.ReadBookConfig.lineSpacingExtra
+                    ).toDouble() /
+                    io.legado.app.help.config.ReadBookConfig.textSize
+                        .coerceAtLeast(1),
+            )
+        }.getOrNull()
+        if (resolved != null) return resolved
+        return if (systemDark) {
+            ReaderStyle(true, Color.Black, Color(0xFFADADAD), "#000000", "#ADADAD", 20, 1.6)
+        } else {
+            ReaderStyle(
+                false, Color(0xFFEEEEEE), Color(0xFF3E3D3B),
+                "#EEEEEE", "#3E3D3B", 20, 1.6,
+            )
+        }
     }
 
     inner class Bridge {
@@ -381,7 +461,7 @@ class EpubReaderActivity : ComponentActivity() {
                         fractionState.floatValue = fraction.toFloat()
                         lastFraction = fraction
                         obj.optString("tocLabel").takeIf { it.isNotBlank() }
-                            ?.let { lastTocLabel = it }
+                            ?.let { lastTocLabel = it; chapterState.value = it }
                         val cfi = obj.optString("cfi")
                         if (cfi.isNotBlank()) {
                             progressPrefs().edit().putString(progressKey(), cfi).apply()
@@ -389,6 +469,12 @@ class EpubReaderActivity : ComponentActivity() {
                         syncProgressToBookshelf()
                     }
                     "tap-center" -> chromeState.value = !chromeState.value
+                    "search-found" -> Toast.makeText(
+                        this@EpubReaderActivity, "已定位到首个匹配", Toast.LENGTH_SHORT,
+                    ).show()
+                    "search-none" -> Toast.makeText(
+                        this@EpubReaderActivity, "未找到匹配内容", Toast.LENGTH_SHORT,
+                    ).show()
                     "error" -> fallbackToLegado(obj.optString("message", "unknown"))
                 }
             }
@@ -420,6 +506,17 @@ class EpubReaderActivity : ComponentActivity() {
             settings.allowContentAccess = false
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             addJavascriptInterface(Bridge(), "AndroidEpub")
+            webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onConsoleMessage(
+                    msg: android.webkit.ConsoleMessage,
+                ): Boolean {
+                    Diag.log(
+                        "epub-reader console ${msg.messageLevel()}: " +
+                            "${msg.message()} @${msg.sourceId()}:${msg.lineNumber()}",
+                    )
+                    return true
+                }
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView,
@@ -438,153 +535,405 @@ class EpubReaderActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun GlassCircleButton(
+        icon: ImageVector,
+        description: String,
+        dark: Boolean,
+        selected: Boolean = false,
+        onClick: () -> Unit,
+    ) {
+        val bg = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f)
+        val fg = if (selected) {
+            if (dark) Color(0xFF8AB4F8) else Color(0xFF834E00)
+        } else if (dark) Color.White else Color(0xFF3E3D3B)
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .shadow(8.dp, CircleShape)
+                .clip(CircleShape)
+                .background(bg)
+                .border(
+                    1.dp,
+                    if (dark) Color.White.copy(alpha = 0.22f)
+                    else Color.Black.copy(alpha = 0.08f),
+                    CircleShape,
+                )
+                .clickable { onClick() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, description, Modifier.size(22.dp), tint = fg)
+        }
+    }
+
+    @Composable
     private fun EpubReaderScreen(dark: Boolean) {
+        val style = remember { legadoReaderStyle() }
+        val readerDark = style.dark
         var showToc by remember { mutableStateOf(false) }
+        var showSearch by remember { mutableStateOf(false) }
+        var showSettings by remember { mutableStateOf(false) }
+        var query by remember { mutableStateOf("") }
         var fontSize by remember {
             mutableIntStateOf(
                 getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
-                    .getInt("epub_font_size", 18),
+                    .getInt("epub_font_size", -1)
+                    .takeIf { it > 0 } ?: style.fontSize,
             )
         }
+        val panelBg = if (readerDark) {
+            Color(0xFF1C1C1E).copy(alpha = 0.82f)
+        } else {
+            Color.White.copy(alpha = 0.86f)
+        }
+        val panelFg = if (readerDark) Color.White else Color(0xFF3E3D3B)
+        val panelSub = panelFg.copy(alpha = 0.62f)
+        val accent = if (readerDark) Color(0xFF8AB4F8) else Color(0xFF834E00)
         Box(
             Modifier
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surface),
+                .background(style.background),
         ) {
             AndroidView(
-                factory = { ctx -> createWebView(ctx).also { webView = it } },
+                factory = { ctx ->
+                    createWebView(ctx).also {
+                        webView = it
+                        it.setBackgroundColor(
+                            android.graphics.Color.parseColor(style.backgroundCss),
+                        )
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             )
             if (loadingState.value) {
                 Text(
                     text = "正在打开…",
                     fontSize = 15.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = style.foreground.copy(alpha = 0.7f),
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
-            if (chromeState.value) {
+            // 信息角标：左下章节、右下页码百分比（同 Legado 页脚）
+            if (!showToc && !showSearch && !showSettings) {
                 Row(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.92f))
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .navigationBarsPadding()
+                        .padding(
+                            start = 16.dp,
+                            end = 16.dp,
+                            bottom = if (chromeState.value) 148.dp else 10.dp,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "返回",
-                        fontSize = 15.sp,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { finish() },
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Text(
-                        text = titleState.value,
-                        fontSize = 16.sp,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        text = chapterState.value.ifBlank { titleState.value },
+                        fontSize = 12.sp,
+                        color = style.foreground.copy(alpha = 0.62f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = "净化",
-                        fontSize = 15.sp,
-                        color = if (purifyState.value) {
-                            MiuixTheme.colorScheme.primary
-                        } else {
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        },
-                        modifier = Modifier.clickable {
-                            purifyState.value = !purifyState.value
-                            getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
-                                .edit().putBoolean("epub_purify", purifyState.value).apply()
-                            js("window.MareaEpub.setPurify(${purifyState.value})")
-                        },
+                        text = "${(fractionState.floatValue * 100).toInt()}%",
+                        fontSize = 12.sp,
+                        color = style.foreground.copy(alpha = 0.62f),
                     )
-                    Spacer(Modifier.width(14.dp))
-                    Text(
-                        text = "规则",
-                        fontSize = 15.sp,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.clickable {
-                            runCatching {
-                                startActivity(
-                                    LegadoReaderHostActivity.rulesIntent(
-                                        this@EpubReaderActivity, space,
-                                    ),
-                                )
-                            }
-                        },
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    if (tocState.isNotEmpty()) {
+                }
+            }
+            if (chromeState.value && !showToc && !showSearch && !showSettings) {
+                // 顶栏：玻璃圆钮 + 标题胶囊（同 Legado txt 阅读页）
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    GlassCircleButton(
+                        MiuixIcons.Glass.ChevronBackward, "返回", readerDark,
+                    ) { finish() }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .shadow(8.dp, RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                if (readerDark) Color.White.copy(alpha = 0.14f)
+                                else Color.White.copy(alpha = 0.72f),
+                            )
+                            .border(
+                                1.dp,
+                                if (readerDark) Color.White.copy(alpha = 0.22f)
+                                else Color.Black.copy(alpha = 0.08f),
+                                RoundedCornerShape(22.dp),
+                            )
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
                         Text(
-                            text = "目录",
+                            text = titleState.value,
                             fontSize = 15.sp,
-                            color = MiuixTheme.colorScheme.primary,
-                            modifier = Modifier.clickable { showToc = true },
+                            color = panelFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    GlassCircleButton(
+                        MiuixIcons.Glass.Book, "目录", readerDark,
+                    ) { showToc = true }
+                    GlassCircleButton(
+                        MiuixIcons.Glass.Settings, "阅读设置", readerDark,
+                    ) { showSettings = true }
                 }
-                Row(
+                // 底部玻璃面板：进度条 + 搜索/目录/设置
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.92f))
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .shadow(16.dp, RoundedCornerShape(28.dp))
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(panelBg)
+                        .border(
+                            1.dp,
+                            if (readerDark) Color.White.copy(alpha = 0.16f)
+                            else Color.Black.copy(alpha = 0.06f),
+                            RoundedCornerShape(28.dp),
+                        )
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                 ) {
-                    Text(
-                        text = "上一页",
-                        fontSize = 15.sp,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { js("window.MareaEpub.prev()") },
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = "上一章",
+                            fontSize = 13.sp,
+                            color = accent,
+                            modifier = Modifier.clickable {
+                                js("window.MareaEpub.prev()")
+                            },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(28.dp)
+                                .pointerInput(Unit) {
+                                    detectTapGestures { offset ->
+                                        val f = (offset.x / size.width)
+                                            .coerceIn(0f, 1f)
+                                        js("window.MareaEpub.goToFraction($f)")
+                                    }
+                                },
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(panelFg.copy(alpha = 0.18f)),
+                            )
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(
+                                        fractionState.floatValue.coerceIn(0f, 1f),
+                                    )
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(accent),
+                            )
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(
+                                        fractionState.floatValue.coerceIn(0f, 1f),
+                                    )
+                                    .height(14.dp),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(14.dp)
+                                        .shadow(4.dp, CircleShape)
+                                        .clip(CircleShape)
+                                        .background(Color.White),
+                                )
+                            }
+                        }
+                        Text(
+                            text = "下一章",
+                            fontSize = 13.sp,
+                            color = accent,
+                            modifier = Modifier.clickable {
+                                js("window.MareaEpub.next()")
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        listOf(
+                            Triple(MiuixIcons.Glass.Search, "搜索") {
+                                showSearch = true
+                            },
+                            Triple(MiuixIcons.Glass.Book, "目录") {
+                                showToc = true
+                            },
+                            Triple(MiuixIcons.Glass.Settings, "设置") {
+                                showSettings = true
+                            },
+                        ).forEach { (icon, label, action) ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { action() }
+                                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                            ) {
+                                Icon(
+                                    icon, label, Modifier.size(23.dp), tint = panelFg,
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(label, fontSize = 12.sp, color = panelSub)
+                            }
+                        }
+                    }
+                }
+            }
+            if (showSearch) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .shadow(16.dp, RoundedCornerShape(28.dp))
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(panelBg)
+                        .padding(18.dp),
+                ) {
+                    TextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = "搜索本书",
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Spacer(Modifier.width(16.dp))
-                    Text(
-                        text = "${(fractionState.floatValue * 100).toInt()}%",
-                        fontSize = 14.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "A-",
-                        fontSize = 15.sp,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.clickable {
-                            fontSize = (fontSize - 1).coerceAtLeast(13)
-                            saveFont(fontSize)
-                            js("window.MareaEpub.setFontSize($fontSize)")
-                        },
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Text(
-                        text = "A+",
-                        fontSize = 15.sp,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.clickable {
-                            fontSize = (fontSize + 1).coerceAtMost(28)
-                            saveFont(fontSize)
-                            js("window.MareaEpub.setFontSize($fontSize)")
-                        },
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Text(
-                        text = "下一页",
-                        fontSize = 15.sp,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { js("window.MareaEpub.next()") },
-                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Text(
+                            "取消", fontSize = 15.sp, color = panelSub,
+                            modifier = Modifier
+                                .clickable { showSearch = false }
+                                .padding(8.dp),
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        Text(
+                            "搜索", fontSize = 15.sp, color = accent,
+                            modifier = Modifier
+                                .clickable {
+                                    showSearch = false
+                                    chromeState.value = false
+                                    js(
+                                        "window.MareaEpub.search(" +
+                                            "${JSONObject.quote(query)})",
+                                    )
+                                }
+                                .padding(8.dp),
+                        )
+                    }
+                }
+            }
+            if (showSettings) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .shadow(16.dp, RoundedCornerShape(28.dp))
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(panelBg)
+                        .padding(18.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Text("字号", fontSize = 15.sp, color = panelFg)
+                        Text(
+                            "A-", fontSize = 16.sp, color = accent,
+                            modifier = Modifier.clickable {
+                                fontSize = (fontSize - 1).coerceAtLeast(13)
+                                saveFont(fontSize)
+                                js("window.MareaEpub.setFontSize($fontSize)")
+                            },
+                        )
+                        Text("$fontSize", fontSize = 15.sp, color = panelFg)
+                        Text(
+                            "A+", fontSize = 16.sp, color = accent,
+                            modifier = Modifier.clickable {
+                                fontSize = (fontSize + 1).coerceAtMost(32)
+                                saveFont(fontSize)
+                                js("window.MareaEpub.setFontSize($fontSize)")
+                            },
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "完成", fontSize = 15.sp, color = accent,
+                            modifier = Modifier.clickable { showSettings = false },
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Text(
+                            "净化", fontSize = 15.sp,
+                            color = if (purifyState.value) accent else panelSub,
+                            modifier = Modifier.clickable {
+                                purifyState.value = !purifyState.value
+                                getSharedPreferences(
+                                    "mafari_settings", Context.MODE_PRIVATE,
+                                ).edit()
+                                    .putBoolean("epub_purify", purifyState.value)
+                                    .apply()
+                                js(
+                                    "window.MareaEpub.setPurify(" +
+                                        "${purifyState.value})",
+                                )
+                            },
+                        )
+                        Text(
+                            "替换规则", fontSize = 15.sp, color = accent,
+                            modifier = Modifier.clickable {
+                                runCatching {
+                                    startActivity(
+                                        LegadoReaderHostActivity.rulesIntent(
+                                            this@EpubReaderActivity, space,
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    }
                 }
             }
             if (showToc) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MiuixTheme.colorScheme.surface)
+                        .background(style.background)
                         .statusBarsPadding()
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp),
@@ -598,13 +947,13 @@ class EpubReaderActivity : ComponentActivity() {
                         Text(
                             text = "目录",
                             fontSize = 18.sp,
-                            color = MiuixTheme.colorScheme.onSurface,
+                            color = style.foreground,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = "关闭",
                             fontSize = 15.sp,
-                            color = MiuixTheme.colorScheme.primary,
+                            color = accent,
                             modifier = Modifier.clickable { showToc = false },
                         )
                     }
@@ -613,13 +962,14 @@ class EpubReaderActivity : ComponentActivity() {
                             Text(
                                 text = entry.label,
                                 fontSize = 15.sp,
-                                color = MiuixTheme.colorScheme.onSurface,
+                                color = style.foreground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
                                         showToc = false
+                                        chromeState.value = false
                                         js(
                                             "window.MareaEpub.goToHref(" +
                                                 "${JSONObject.quote(entry.href)})",

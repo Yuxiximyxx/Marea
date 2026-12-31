@@ -15,16 +15,32 @@ let purifyOn = true
 let purifyRules = []
 let lastCfi = ''
 let purifyRulesRaw = []
+let readerStyle = { background: '#ffffff', foreground: '#3e3d3b', lineHeight: 1.6 }
+let sawLoad = false
+let sawRelocate = false
 
 const css = () => `
     html { color-scheme: ${dark ? 'dark' : 'light'}; font-size: ${fontSize}px; }
-    ${dark ? 'html, body { background: #121212 !important; color: #d8d8d8 !important; } a:link { color: #8ab4f8 !important; }' : ''}
-    p, li, blockquote, dd { line-height: 1.6; text-align: justify; }
+    html, body {
+        background: ${readerStyle.background} !important;
+        color: ${readerStyle.foreground} !important;
+    }
+    body { font-family: sans-serif; }
+    h1, h2, h3, h4, h5, h6 { color: ${readerStyle.foreground} !important; line-height: 1.35; }
+    a:link { color: ${dark ? '#8ab4f8' : '#834e00'} !important; }
+    p, li, blockquote, dd {
+        line-height: ${readerStyle.lineHeight};
+        text-align: justify;
+        margin-top: 0;
+        margin-bottom: 0.35em;
+    }
     pre { white-space: pre-wrap !important; }
 `
 
 const applyStyle = () => {
     document.body.classList.toggle('dark', dark)
+    document.documentElement.style.background = readerStyle.background
+    document.body.style.background = readerStyle.background
     try { view?.renderer?.setStyles?.(css()) } catch (e) { /* fixed-layout has no setStyles */ }
 }
 
@@ -122,7 +138,12 @@ async function open(name, cfi, initialFraction) {
         const file = new File([blob], name || 'book.epub')
         view = document.createElement('foliate-view')
         document.body.append(view)
+        // Legado-like page margins (its reader pads content ~16px sides
+        // with header/footer bands); foliate defaults are wider.
+        view.renderer?.setAttribute?.('margin', '30')
+        view.renderer?.setAttribute?.('gap', '6%')
         view.addEventListener('relocate', e => {
+            sawRelocate = true
             const d = e.detail ?? {}
             lastCfi = d.cfi ?? lastCfi
             emit({
@@ -133,6 +154,7 @@ async function open(name, cfi, initialFraction) {
             })
         })
         view.addEventListener('load', e => {
+            sawLoad = true
             const doc = e.detail?.doc
             if (!doc) return
             try { purifyDoc(doc) } catch (err) { /* 单章净化失败不挡阅读 */ }
@@ -145,12 +167,21 @@ async function open(name, cfi, initialFraction) {
             })
         })
         await view.open(file)
+        view.renderer?.setAttribute?.('margin', '30')
+        view.renderer?.setAttribute?.('gap', '6%')
         applyStyle()
         emit({
             type: 'ready',
             title: titleOf(view.book),
             toc: flattenToc(view.book?.toc, 0, []),
         })
+        // Watchdog: if the first section never loads/relocates (e.g. a
+        // WebView that blocks blob: iframe navigation), report an error
+        // so native side falls back to Legado instead of a blank page.
+        setTimeout(() => {
+            if (!sawLoad && !sawRelocate)
+                emit({ type: 'error', message: 'first section load timeout' })
+        }, 15000)
         await view.init(cfi ? { lastLocation: cfi } : { showTextStart: true })
         // v1.13.2：无 foliate 进度但书架有 Legado 进度时，按比例定位
         if (!cfi && initialFraction > 0) {
@@ -162,9 +193,11 @@ async function open(name, cfi, initialFraction) {
 }
 
 window.MareaEpub = {
-    open: (name, cfi, size, isDark, rules, purify, initialFraction) => {
-        fontSize = size || 18
+    open: (name, cfi, size, isDark, rules, purify, initialFraction, style) => {
+        fontSize = size || 20
         dark = !!isDark
+        if (style) readerStyle = { ...readerStyle, ...style }
+        applyStyle()
         purifyRulesRaw = rules ?? []
         const skipped = setPurifyRules(purifyRulesRaw, purify)
         if (skipped) emit({ type: 'purify-skipped', count: skipped })
@@ -182,5 +215,21 @@ window.MareaEpub = {
     goToFraction: f => { view?.goToFraction(f)?.catch?.(() => {}) },
     setFontSize: size => { fontSize = size; applyStyle() },
     setDark: isDark => { dark = !!isDark; applyStyle() },
+    search: async query => {
+        if (!view || !query) return
+        try {
+            for await (const result of view.search({ query })) {
+                if (result === 'done') break
+                if (result?.cfi) {
+                    await view.goTo(result.cfi)
+                    emit({ type: 'search-found', excerpt: result.excerpt ?? '' })
+                    return
+                }
+            }
+            emit({ type: 'search-none' })
+        } catch (e) {
+            emit({ type: 'search-none' })
+        }
+    },
 }
 emit({ type: 'shell-ready' })

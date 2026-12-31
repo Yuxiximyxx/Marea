@@ -88,8 +88,17 @@ export class FixedLayout extends HTMLElement {
         iframe.setAttribute('part', 'filter')
         this.#root.append(element)
         if (!src) return { blank: true, element, iframe }
-        return new Promise(resolve => {
+        // Marea patch (v1.13.3): same Android WebView blob: iframe
+        // navigation block as paginator.js — inject via srcdoc.
+        let srcdoc = null
+        if (src.startsWith('blob:')) {
+            try { srcdoc = await (await fetch(src)).text() } catch (e) { /* fall back */ }
+        }
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() =>
+                reject(new Error('section load timeout')), 15000)
             iframe.addEventListener('load', () => {
+                clearTimeout(timer)
                 const doc = iframe.contentDocument
                 this.dispatchEvent(new CustomEvent('load', { detail: { doc, index } }))
                 const { width, height } = getViewport(doc, this.defaultViewport)
@@ -100,7 +109,8 @@ export class FixedLayout extends HTMLElement {
                     onZoom,
                 })
             }, { once: true })
-            iframe.src = src
+            if (srcdoc != null) iframe.srcdoc = srcdoc
+            else iframe.src = src
         })
     }
     #render(side = this.#side) {

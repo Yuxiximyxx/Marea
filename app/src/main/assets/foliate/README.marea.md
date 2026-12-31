@@ -9,3 +9,7 @@
   `allow-scripts` (book-embedded scripts must never run); shell page CSP
   additionally restricts script-src to 'self' and connect-src to 'self'/blob:.
 - reader.html / reader-shell.js are Marea's own shell + minimal JS bridge.
+- Local patch (v1.13.3): paginator.js / fixed-layout.js inject blob:
+  chapters via iframe srcdoc instead of navigating the iframe to the
+  blob: URL (some Android WebViews block that navigation, leaving a
+  blank page), with a 15s load timeout.
