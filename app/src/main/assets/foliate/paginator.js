@@ -422,18 +422,23 @@ class View {
         this.expand()
     }
     setImageSize() {
-        const { width, height, margin } = this.#layout
+        const { width, height, margin, imageSpacing = 0 } = this.#layout
         const vertical = this.#vertical
         const doc = this.document
+        const imgGap = Math.max(0, Number(imageSpacing) || 0)
+        const baseH = height || window.innerHeight || 600
+        const baseW = width || window.innerWidth || 400
+        const availH = Math.max(80, baseH - margin * 2 - imgGap * 2)
+        const availW = Math.max(80, baseW - margin * 2 - imgGap * 2)
         for (const el of doc.body.querySelectorAll('img, svg, video')) {
             // preserve max size if they are already set
             const { maxHeight, maxWidth } = doc.defaultView.getComputedStyle(el)
             setStylesImportant(el, {
                 'max-height': vertical
                     ? (maxHeight !== 'none' && maxHeight !== '0px' ? maxHeight : '100%')
-                    : `${height - margin * 2}px`,
+                    : `${availH}px`,
                 'max-width': vertical
-                    ? `${width - margin * 2}px`
+                    ? `${availW}px`
                     : (maxWidth !== 'none' && maxWidth !== '0px' ? maxWidth : '100%'),
                 'object-fit': 'contain',
                 'page-break-inside': 'avoid',
@@ -475,8 +480,12 @@ class View {
             const otherSide = this.#vertical ? 'height' : 'width'
             const contentSize = documentElement.getBoundingClientRect()[side]
             const expandedSize = contentSize
-            const { margin } = this.#layout
-            const padding = this.#vertical ? `0 ${margin}px` : `${margin}px 0`
+            const { margin, insetTop = 0, insetBottom = 0 } = this.#layout
+            const padTop = margin + insetTop
+            const padBottom = margin + insetBottom
+            const padding = this.#vertical
+                ? `0 ${margin}px`
+                : `${padTop}px 0 ${padBottom}px 0`
             this.#element.style.padding = padding
             this.#iframe.style[side] = `${expandedSize}px`
             this.#element.style[side] = `${expandedSize}px`
@@ -508,6 +517,8 @@ class View {
 export class Paginator extends HTMLElement {
     static observedAttributes = [
         'flow', 'gap', 'margin',
+        'inset-top', 'inset-bottom', 'inset-left', 'inset-right',
+        'image-spacing',
         'max-inline-size', 'max-block-size', 'max-column-count',
         'max-column-count-portrait',
     ]
@@ -522,6 +533,8 @@ export class Paginator extends HTMLElement {
     #vertical = false
     #rtl = false
     #margin = 0
+    #insetTop = 0
+    #insetBottom = 0
     #index = -1
     #anchor = 0 // anchor view to a fraction (0-1), Range, or Element
     #justAnchored = false
@@ -551,6 +564,10 @@ export class Paginator extends HTMLElement {
         #top {
             --_gap: 7%;
             --_margin: 48px;
+            --_inset-top: 0px;
+            --_inset-bottom: 0px;
+            --_inset-left: 0px;
+            --_inset-right: 0px;
             --_max-inline-size: 720px;
             --_max-block-size: 1440px;
             --_max-column-count: 2;
@@ -561,15 +578,15 @@ export class Paginator extends HTMLElement {
             --_max-height: var(--_max-block-size);
             display: grid;
             grid-template-columns:
-                minmax(var(--_half-gap), 1fr)
+                minmax(calc(var(--_half-gap) + var(--_inset-left)), 1fr)
                 var(--_half-gap)
                 minmax(0, calc(var(--_max-width) - var(--_gap)))
                 var(--_half-gap)
-                minmax(var(--_half-gap), 1fr);
+                minmax(calc(var(--_half-gap) + var(--_inset-right)), 1fr);
             grid-template-rows:
-                minmax(var(--_margin), 1fr)
+                minmax(calc(var(--_margin) + var(--_inset-top)), 1fr)
                 minmax(0, var(--_max-height))
-                minmax(var(--_margin), 1fr);
+                minmax(calc(var(--_margin) + var(--_inset-bottom)), 1fr);
         }
         #top.vertical {
             --_max-column-count-spread: var(--_max-column-count-portrait);
@@ -729,6 +746,19 @@ export class Paginator extends HTMLElement {
                     /^\d+(\.\d+)?$/.test(value ?? '') ? `${value}px` : value,
                 )
                 break
+            case 'inset-top':
+            case 'inset-bottom':
+            case 'inset-left':
+            case 'inset-right':
+                this.#top.style.setProperty(
+                    '--_' + name,
+                    /^\d+(\.\d+)?$/.test(value ?? '') ? `${value}px` : (value || '0px'),
+                )
+                this.render()
+                break
+            case 'image-spacing':
+                this.render()
+                break
             case 'max-inline-size':
                 // needs explicit `render()` as it doesn't necessarily resize
                 this.#top.style.setProperty(
@@ -787,7 +817,12 @@ export class Paginator extends HTMLElement {
         const maxInlineSize = parseFloat(style.getPropertyValue('--_max-inline-size'))
         const maxColumnCount = parseInt(style.getPropertyValue('--_max-column-count-spread'))
         const margin = parseFloat(style.getPropertyValue('--_margin'))
+        const insetTop = parseFloat(style.getPropertyValue('--_inset-top')) || 0
+        const insetBottom = parseFloat(style.getPropertyValue('--_inset-bottom')) || 0
+        const imageSpacing = parseFloat(this.getAttribute('image-spacing')) || 0
         this.#margin = margin
+        this.#insetTop = insetTop
+        this.#insetBottom = insetBottom
 
         const g = parseFloat(style.getPropertyValue('--_gap')) / 100
         // The gap will be a percentage of the #container, not the whole view.
@@ -821,7 +856,7 @@ export class Paginator extends HTMLElement {
             this.#header.replaceChildren()
             this.#footer.replaceChildren()
 
-            return { flow, margin, gap, columnWidth }
+            return { flow, margin, gap, columnWidth, insetTop, insetBottom, imageSpacing }
         }
 
         const divisor = Math.min(maxColumnCount, Math.ceil(size / maxInlineSize))
@@ -845,7 +880,7 @@ export class Paginator extends HTMLElement {
         this.#header.replaceChildren(...heads)
         this.#footer.replaceChildren(...feet)
 
-        return { height, width, margin, gap, columnWidth }
+        return { height, width, margin, gap, columnWidth, insetTop, insetBottom, imageSpacing }
     }
     render() {
         if (!this.#view) return
@@ -917,6 +952,7 @@ export class Paginator extends HTMLElement {
         })
     }
     #onTouchStart(e) {
+        if (this.hasAttribute('custom-turn')) return
         const touch = e.changedTouches[0]
         this.#touchState = {
             x: touch?.screenX, y: touch?.screenY,
@@ -925,8 +961,9 @@ export class Paginator extends HTMLElement {
         }
     }
     #onTouchMove(e) {
+        if (this.hasAttribute('custom-turn')) return
         const state = this.#touchState
-        if (state.pinched) return
+        if (!state || state.pinched) return
         state.pinched = globalThis.visualViewport.scale > 1
         if (this.scrolled || state.pinched) return
         if (e.touches.length > 1) {
@@ -947,6 +984,7 @@ export class Paginator extends HTMLElement {
         this.scrollBy(dx, dy)
     }
     #onTouchEnd() {
+        if (this.hasAttribute('custom-turn')) return
         this.#touchScrolled = false
         if (this.scrolled) return
 
@@ -954,7 +992,7 @@ export class Paginator extends HTMLElement {
         // at this point I'm basically throwing `requestAnimationFrame` at
         // anything that doesn't work
         requestAnimationFrame(() => {
-            if (globalThis.visualViewport.scale === 1)
+            if (globalThis.visualViewport.scale === 1 && this.#touchState)
                 this.snap(this.#touchState.vx, this.#touchState.vy)
         })
     }
@@ -963,10 +1001,11 @@ export class Paginator extends HTMLElement {
         if (this.scrolled) {
             const size = this.viewSize
             const margin = this.#margin
+            const topPad = margin + this.#insetTop
             return this.#vertical
                 ? ({ left, right }) =>
                     ({ left: size - right - margin, right: size - left - margin })
-                : ({ top, bottom }) => ({ left: top + margin, right: bottom + margin })
+                : ({ top, bottom }) => ({ left: top + topPad, right: bottom + topPad })
         }
         const pxSize = this.pages * this.size
         return this.#rtl
@@ -978,7 +1017,7 @@ export class Paginator extends HTMLElement {
     }
     async #scrollToRect(rect, reason) {
         if (this.scrolled) {
-            const offset = this.#getRectMapper()(rect).left - this.#margin
+            const offset = this.#getRectMapper()(rect).left - (this.#margin + this.#insetTop)
             return this.#scrollTo(offset, reason)
         }
         const offset = this.#getRectMapper()(rect).left
@@ -1040,7 +1079,9 @@ export class Paginator extends HTMLElement {
     }
     #getVisibleRange() {
         if (this.scrolled) return getVisibleRange(this.#view.document,
-            this.start + this.#margin, this.end - this.#margin, this.#getRectMapper())
+            this.start + this.#margin + this.#insetTop,
+            this.end - this.#margin - this.#insetBottom,
+            this.#getRectMapper())
         const size = this.#rtl ? -this.size : this.size
         return getVisibleRange(this.#view.document,
             this.start - size, this.end - size, this.#getRectMapper())
@@ -1154,16 +1195,63 @@ export class Paginator extends HTMLElement {
             if (this.sections[index]?.linear !== 'no') return index
     }
     async #turnPage(dir, distance) {
-        if (this.#locked) return
-        this.#locked = true
+        if (this.#locked) return false
         const prev = dir === -1
+        if (!this.scrolled) {
+            if (prev && this.atStart) return false
+            if (!prev && this.atEnd) return false
+        }
+        this.#locked = true
         const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
         if (shouldGo) await this.#goTo({
             index: this.#adjacentIndex(dir),
             anchor: prev ? () => 1 : () => 0,
         })
-        if (shouldGo || !this.hasAttribute('animated')) await wait(100)
+        if (shouldGo || (!this.hasAttribute('animated') && !this.hasAttribute('custom-turn'))) {
+            await wait(100)
+        }
         this.#locked = false
+        return true
+    }
+    getSnapshotInfo() {
+        const doc = this.#view?.document
+        if (!doc) return null
+        const iframe = this.#view.element.querySelector('iframe')
+        return {
+            doc,
+            containerRect: this.#container.getBoundingClientRect(),
+            iframeRect: iframe?.getBoundingClientRect?.() ?? null,
+            scrollLeft: this.#container.scrollLeft,
+            scrollTop: this.#container.scrollTop,
+            page: this.page,
+            pages: this.pages,
+            atStart: this.atStart,
+            atEnd: this.atEnd,
+            scrolled: this.scrolled,
+            index: this.#index,
+        }
+    }
+    async reload(anchor) {
+        if (this.#locked || !this.#canGoToIndex(this.#index)) return
+        this.#locked = true
+        try {
+            const index = this.#index
+            const onLoad = detail => {
+                this.setStyles(this.#styles)
+                this.dispatchEvent(new CustomEvent('load', { detail }))
+            }
+            const safeAnchor = (typeof anchor === 'number' && Number.isFinite(anchor))
+                ? Math.max(0, Math.min(1, anchor))
+                : 0
+            await this.#display(Promise.resolve(this.sections[index].load())
+                .then(src => ({ index, src, anchor: safeAnchor, onLoad }))
+                .catch(e => {
+                    console.warn(e)
+                    return {}
+                }))
+        } finally {
+            this.#locked = false
+        }
     }
     prev(distance) {
         return this.#turnPage(-1, distance)

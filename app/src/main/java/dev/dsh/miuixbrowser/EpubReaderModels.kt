@@ -2,9 +2,12 @@ package dev.dsh.miuixbrowser
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /**
  * foliate epub 阅读页数据模型、预设配色与本地存储。
@@ -109,10 +112,12 @@ val EPUB_THEME_PRESETS: List<EpubThemePreset> = listOf(
 )
 
 enum class EpubPageAnim(val key: String, val label: String) {
-    SLIDE("slide", "平滑滑动"),
-    FADE("fade", "淡入淡出"),
+    SIMULATION("simulation", "仿真"),
+    COVER("cover", "覆盖"),
+    SLIDE("slide", "滑动"),
+    SCROLL("scroll", "滚动"),
+    FADE("fade", "渐变"),
     NONE("none", "无动画"),
-    SCROLL("scroll", "上下滚动"),
     ;
 
     companion object {
@@ -121,16 +126,24 @@ enum class EpubPageAnim(val key: String, val label: String) {
 }
 
 enum class EpubFontFamily(val key: String, val label: String) {
-    ORIGINAL("original", "原书默认"),
+    SYSTEM("system", "跟随系统"),
+    ORIGINAL("original", "原书字体"),
     SANS("sans", "无衬线"),
     SERIF("serif", "衬线体"),
     MONO("mono", "等宽体"),
+    CUSTOM("custom", "自定义"),
     ;
 
     companion object {
-        fun fromKey(key: String?): EpubFontFamily = entries.firstOrNull { it.key == key } ?: ORIGINAL
+        fun fromKey(key: String?): EpubFontFamily = entries.firstOrNull { it.key == key } ?: SYSTEM
     }
 }
+
+data class EpubLocalFontInfo(
+    val fileName: String,
+    val displayName: String,
+    val file: File,
+)
 
 enum class EpubColumnMode(val key: String, val label: String) {
     AUTO("auto", "自动"),
@@ -176,9 +189,12 @@ data class EpubReaderConfig(
     val fontSize: Int = 20,
     val lineHeight: Float = 1.6f,
     val paragraphSpacing: Float = 0.4f,
+    val imageSpacing: Int = 12,
     val marginV: Int = 32,
     val marginH: Int = 6,
-    val fontFamily: EpubFontFamily = EpubFontFamily.ORIGINAL,
+    val fontFamily: EpubFontFamily = EpubFontFamily.SYSTEM,
+    val customFontFile: String = "",
+    val customFontName: String = "",
     val fontWeight: Int = 400,
     val textAlign: String = "justify",
     val pageAnim: EpubPageAnim = EpubPageAnim.SLIDE,
@@ -231,7 +247,14 @@ data class EpubReaderConfig(
         )
     }
 
-    fun toJsStyleJson(visual: EpubResolvedVisual): String = JSONObject()
+    fun toJsStyleJson(
+        visual: EpubResolvedVisual,
+        insetTop: Int = 0,
+        insetBottom: Int = 0,
+        insetLeft: Int = 0,
+        insetRight: Int = 0,
+        customFontUrl: String = "",
+    ): String = JSONObject()
         .put("dark", visual.dark)
         .put("background", visual.backgroundCss)
         .put("foreground", visual.foregroundCss)
@@ -239,13 +262,20 @@ data class EpubReaderConfig(
         .put("fontSize", fontSize)
         .put("lineHeight", lineHeight.toDouble())
         .put("paragraphSpacing", paragraphSpacing.toDouble())
+        .put("imageSpacing", imageSpacing)
         .put("marginV", marginV)
         .put("marginH", marginH)
         .put("fontFamily", fontFamily.key)
+        .put("customFontUrl", customFontUrl)
+        .put("customFontName", customFontName)
         .put("fontWeight", fontWeight)
         .put("textAlign", textAlign)
         .put("pageAnim", pageAnim.key)
         .put("columns", columns.key)
+        .put("insetTop", insetTop)
+        .put("insetBottom", insetBottom)
+        .put("insetLeft", insetLeft)
+        .put("insetRight", insetRight)
         .toString()
 
     companion object {
@@ -260,6 +290,23 @@ data class EpubReaderConfig(
             } else {
                 legadoBase.dark
             }
+            // 默认跟随系统字体；若旧版仅因修改字号等隐式落盘了 "original"，首次升级自动迁到跟随系统。
+            val fontExplicit = p.getBoolean("epub_font_explicit", false)
+            val rawFamily = p.getString("epub_font_family", null)
+            val resolvedFamily = when {
+                rawFamily == null -> EpubFontFamily.SYSTEM
+                !fontExplicit && rawFamily == "original" -> EpubFontFamily.SYSTEM
+                else -> EpubFontFamily.fromKey(rawFamily)
+            }
+            val customFile = p.getString("epub_custom_font_file", "").orEmpty()
+            val customName = p.getString("epub_custom_font_name", "").orEmpty()
+            val effectiveFamily = if (resolvedFamily == EpubFontFamily.CUSTOM &&
+                (customFile.isBlank() || EpubFontStore.resolveFontFile(context, customFile) == null)
+            ) {
+                EpubFontFamily.SYSTEM
+            } else {
+                resolvedFamily
+            }
             return EpubReaderConfig(
                 presetId = p.getString("epub_preset_id", "legado") ?: "legado",
                 darkMode = savedDark,
@@ -267,9 +314,12 @@ data class EpubReaderConfig(
                 lineHeight = (if (savedLh > 0f) savedLh else legadoBase.lineHeight.toFloat())
                     .coerceIn(1.2f, 2.4f),
                 paragraphSpacing = p.getFloat("epub_para_spacing", 0.4f).coerceIn(0.2f, 1.4f),
+                imageSpacing = p.getInt("epub_image_spacing", 12).coerceIn(0, 48),
                 marginV = p.getInt("epub_margin_v", 32).coerceIn(16, 64),
                 marginH = p.getInt("epub_margin_h", 6).coerceIn(2, 14),
-                fontFamily = EpubFontFamily.fromKey(p.getString("epub_font_family", "original")),
+                fontFamily = effectiveFamily,
+                customFontFile = customFile,
+                customFontName = customName,
                 fontWeight = p.getInt("epub_font_weight", 400).coerceIn(300, 700),
                 textAlign = p.getString("epub_text_align", "justify") ?: "justify",
                 pageAnim = EpubPageAnim.fromKey(p.getString("epub_page_anim", "slide")),
@@ -283,16 +333,19 @@ data class EpubReaderConfig(
             )
         }
 
-        fun save(context: Context, cfg: EpubReaderConfig) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        fun save(context: Context, cfg: EpubReaderConfig, markFontExplicit: Boolean = false) {
+            val ed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("epub_preset_id", cfg.presetId)
                 .putBoolean("epub_dark_mode", cfg.darkMode)
                 .putInt("epub_font_size", cfg.fontSize)
                 .putFloat("epub_line_height", cfg.lineHeight)
                 .putFloat("epub_para_spacing", cfg.paragraphSpacing)
+                .putInt("epub_image_spacing", cfg.imageSpacing)
                 .putInt("epub_margin_v", cfg.marginV)
                 .putInt("epub_margin_h", cfg.marginH)
                 .putString("epub_font_family", cfg.fontFamily.key)
+                .putString("epub_custom_font_file", cfg.customFontFile)
+                .putString("epub_custom_font_name", cfg.customFontName)
                 .putInt("epub_font_weight", cfg.fontWeight)
                 .putString("epub_text_align", cfg.textAlign)
                 .putString("epub_page_anim", cfg.pageAnim.key)
@@ -303,7 +356,8 @@ data class EpubReaderConfig(
                 .putBoolean("epub_keep_screen_on", cfg.keepScreenOn)
                 .putBoolean("epub_purify", cfg.purifyEnabled)
                 .putFloat("epub_tts_rate", cfg.ttsRate)
-                .apply()
+            if (markFontExplicit) ed.putBoolean("epub_font_explicit", true)
+            ed.apply()
         }
     }
 }
@@ -347,9 +401,86 @@ data class EpubSearchResult(
 data class EpubSelectionState(
     val cfi: String,
     val text: String,
+    val rawText: String = text,
     val x: Float,
     val y: Float,
 )
+
+/**
+ * 本地自定义字体存储：与 Legado 复用同一私有目录 `Android/data/{pkg}/files/font`，
+ * 导入一次同时在 TXT 与 foliate 阅读页可见，且无需持久化外部存储权限。
+ */
+object EpubFontStore {
+    private val SUPPORTED_EXTS = setOf("ttf", "otf", "woff", "woff2", "ttc")
+
+    fun fontDir(context: Context): File =
+        (context.getExternalFilesDir(null)?.let { File(it, "font") }
+            ?: File(context.filesDir, "font")).also {
+            if (!it.exists()) it.mkdirs()
+        }
+
+    fun isSupportedFontName(name: String): Boolean {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return ext in SUPPORTED_EXTS
+    }
+
+    fun mimeTypeFor(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "otf" -> "font/otf"
+        "woff" -> "font/woff"
+        "woff2" -> "font/woff2"
+        else -> "font/ttf"
+    }
+
+    fun listFonts(context: Context): List<EpubLocalFontInfo> {
+        val dir = fontDir(context)
+        val files = dir.listFiles()?.filter { it.isFile && isSupportedFontName(it.name) }.orEmpty()
+        return files.sortedBy { it.name.lowercase() }.map { f ->
+            EpubLocalFontInfo(
+                fileName = f.name,
+                displayName = f.name.substringBeforeLast('.'),
+                file = f,
+            )
+        }
+    }
+
+    fun resolveFontFile(context: Context, fileName: String): File? {
+        val safeName = File(fileName).name
+        if (safeName.isBlank() || safeName != fileName || !isSupportedFontName(safeName)) return null
+        val f = File(fontDir(context), safeName)
+        return f.takeIf { it.isFile && it.canRead() }
+    }
+
+    fun importFont(context: Context, uri: Uri): EpubLocalFontInfo? {
+        val displayName = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: return null
+        val safeName = File(displayName).name
+        if (!isSupportedFontName(safeName)) return null
+        val target = File(fontDir(context), safeName)
+        val ok = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            } != null
+        }.getOrDefault(false)
+        if (!ok || !target.isFile || target.length() <= 0L) {
+            runCatching { target.delete() }
+            return null
+        }
+        return EpubLocalFontInfo(
+            fileName = safeName,
+            displayName = safeName.substringBeforeLast('.'),
+            file = target,
+        )
+    }
+
+    fun deleteFont(context: Context, fileName: String): Boolean {
+        val f = resolveFontFile(context, fileName) ?: return false
+        return runCatching { f.delete() }.getOrDefault(false)
+    }
+}
 
 /** 空间隔离的书签与高亮笔记存储（普通 / 隐私空间分开落盘）。 */
 object EpubBookDataStore {

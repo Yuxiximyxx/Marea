@@ -2,18 +2,83 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' blob: data:; font-src 'self' blob: data:; media-src blob: data:; connect-src 'self' blob:; frame-src blob: 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' blob: data:; font-src 'self' blob: data:; media-src blob: data:; connect-src 'self' blob:; frame-src blob: 'self' about:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
 <title>Marea Reader</title>
 <style>
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #fff; }
   body.dark { background: #000; }
   foliate-view { display: block; width: 100%; height: 100%; transition: opacity 160ms ease-out; }
   foliate-view.fade-turning { opacity: 0.18; transition: none; }
+
+  /* 覆盖 / 仿真翻页舞台（纯本地 DOM + Canvas，不阻挡正常阅读交互） */
+  #pt-stage {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: none;
+    overflow: hidden;
+    pointer-events: none;
+    contain: layout paint;
+  }
+  .pt-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    will-change: transform, clip-path;
+  }
+  #pt-under { z-index: 1; display: none; }
+  #pt-front { z-index: 2; }
+  #pt-back { z-index: 3; display: none; }
+  #pt-back-inner {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+  #pt-back-tint {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .pt-clip {
+    position: absolute;
+    overflow: hidden;
+  }
+  .pt-frame {
+    position: absolute;
+    border: 0;
+    overflow: hidden;
+    pointer-events: none;
+    display: block;
+  }
+  #pt-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 4;
+    pointer-events: none;
+  }
 </style>
 </head>
 <body>
+<div id="pt-stage" aria-hidden="true">
+  <div id="pt-under" class="pt-layer">
+    <div class="pt-clip"><iframe id="pt-under-frame" class="pt-frame" sandbox="allow-same-origin" scrolling="no"></iframe></div>
+  </div>
+  <div id="pt-front" class="pt-layer">
+    <div class="pt-clip"><iframe id="pt-front-frame" class="pt-frame" sandbox="allow-same-origin" scrolling="no"></iframe></div>
+  </div>
+  <div id="pt-back" class="pt-layer">
+    <div id="pt-back-inner">
+      <div class="pt-clip"><iframe id="pt-back-frame" class="pt-frame" sandbox="allow-same-origin" scrolling="no"></iframe></div>
+    </div>
+    <div id="pt-back-tint"></div>
+  </div>
+  <canvas id="pt-canvas"></canvas>
+</div>
 <script type="module" src="./reader-shell.js"></script>
 </body>
 </html>

@@ -66,6 +66,7 @@ import io.legado.app.ui.main.MainRouteSearchContent
 import io.legado.app.ui.main.MainRouteToc
 import io.legado.app.ui.main.MainRouteTxtTocRule
 import io.legado.app.ui.main.MainRouteTxtTocRulePreview
+import io.legado.app.ui.replace.ReplaceEditRoute
 import io.legado.app.ui.replace.ReplaceRuleRouteScreen
 import io.legado.app.ui.replace.edit.ReplaceEditRouteScreen
 import io.legado.app.ui.replace.edit.ReplaceEditViewModel
@@ -101,6 +102,9 @@ class LegadoReaderHostActivity : AppCompatActivity() {
         const val EXTRA_NAME = "txt_reader_name"
         const val EXTRA_SPACE = "txt_reader_space"
         const val EXTRA_OPEN_RULES = "open_replace_rules"
+        const val EXTRA_OPEN_REPLACE_EDIT = "open_replace_edit"
+        const val EXTRA_REPLACE_PATTERN = "replace_pattern"
+        const val EXTRA_REPLACE_SCOPE = "replace_scope"
 
         /** 只打开替换净化规则管理页（foliate epub 阅读器入口，v1.13.1）。 */
         fun rulesIntent(context: Context, space: Int): Intent =
@@ -108,6 +112,19 @@ class LegadoReaderHostActivity : AppCompatActivity() {
                 putExtra(EXTRA_OPEN_RULES, true)
                 putExtra(EXTRA_SPACE, space)
             }
+
+        /** 直接打开 Legado 替换规则编辑器并预填选词与作用域。 */
+        fun replaceEditIntent(
+            context: Context,
+            space: Int,
+            pattern: String,
+            scope: String,
+        ): Intent = Intent(context, LegadoReaderHostActivity::class.java).apply {
+            putExtra(EXTRA_OPEN_REPLACE_EDIT, true)
+            putExtra(EXTRA_REPLACE_PATTERN, pattern)
+            putExtra(EXTRA_REPLACE_SCOPE, scope)
+            putExtra(EXTRA_SPACE, space)
+        }
 
         fun intent(context: Context, uri: Uri, name: String?, space: Int): Intent =
             Intent(context, LegadoReaderHostActivity::class.java).apply {
@@ -162,6 +179,20 @@ class LegadoReaderHostActivity : AppCompatActivity() {
             Diag.log("legado-host: private session registered gen=$sessionGeneration")
         }
         Diag.log("legado-host: create uri=$uri")
+        if (intent?.getBooleanExtra(EXTRA_OPEN_REPLACE_EDIT, false) == true) {
+            val pattern = intent.getStringExtra(EXTRA_REPLACE_PATTERN).orEmpty()
+            val scope = intent.getStringExtra(EXTRA_REPLACE_SCOPE).orEmpty()
+            val route = ReplaceEditRoute(
+                id = -1,
+                pattern = pattern,
+                isRegex = false,
+                scope = scope.ifBlank { null },
+                isScopeTitle = false,
+                isScopeContent = true,
+            )
+            setContent { HostTheme { LegadoReaderNav(bookUrl = null, initialReplaceEdit = route) } }
+            return
+        }
         if (intent?.getBooleanExtra(EXTRA_OPEN_RULES, false) == true) {
             setContent { HostTheme { LegadoReaderNav(bookUrl = null, rulesOnly = true) } }
             return
@@ -350,12 +381,16 @@ class LegadoReaderHostActivity : AppCompatActivity() {
     }
 
     @Composable
-    private fun LegadoReaderNav(bookUrl: String?, rulesOnly: Boolean = false) {
+    private fun LegadoReaderNav(
+        bookUrl: String?,
+        rulesOnly: Boolean = false,
+        initialReplaceEdit: ReplaceEditRoute? = null,
+    ) {
         val backStack = rememberNavBackStack(
-            if (rulesOnly) {
-                MainRouteReplaceRules()
-            } else {
-                MainRouteReadBook(bookUrl = bookUrl, inBookshelf = true)
+            when {
+                initialReplaceEdit != null -> MainRouteReplaceEdit(initialReplaceEdit)
+                rulesOnly -> MainRouteReplaceRules()
+                else -> MainRouteReadBook(bookUrl = bookUrl, inBookshelf = true)
             },
         )
         LaunchedEffect(backStack) {

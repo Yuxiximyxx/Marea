@@ -17,20 +17,28 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -41,16 +49,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewAssetLoader
-import dev.dsh.glasskit.MAREA_BLUR_OFF
-import dev.dsh.glasskit.readMareaBlurMode
+import dev.dsh.glasskit.LocalMareaBlurMode
+import dev.dsh.glasskit.ProvideMareaBlurMode
 import io.legado.app.help.MareaReplaceRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,7 +75,9 @@ import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 import java.io.ByteArrayInputStream
+import java.io.FileInputStream
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * epub 引擎路由（v1.13.0）：epub 默认 foliate-js、设置可切 Legado 兜底；
@@ -119,6 +132,10 @@ private data class NoteEditRequest(
     val isExisting: Boolean,
 )
 
+private data class ReplaceQuickEditRequest(
+    val initialPattern: String,
+)
+
 /**
  * foliate-js epub 阅读页：WebView 只加载 appassets 壳页，
  * 书籍字节经 AssetLoader 路径映射从 content:// 流入，不落明文目录；
@@ -163,7 +180,13 @@ class EpubReaderActivity : ComponentActivity() {
 
     private lateinit var legadoBaseStyle: EpubBaseStyle
     private val configState = mutableStateOf(EpubReaderConfig())
-    private val glassEnabledState = mutableStateOf(true)
+    private val localFontsState = mutableStateListOf<EpubLocalFontInfo>()
+
+    // 沉浸式系统栏让位高度（dp，对应 WebView CSS px）
+    private var insetTopDp: Int = 0
+    private var insetBottomDp: Int = 24
+    private var insetLeftDp: Int = 0
+    private var insetRightDp: Int = 0
 
     private val titleState = mutableStateOf("")
     // 菜单默认隐藏，点按屏幕中间唤出（对齐 Legado 阅读页）
@@ -181,6 +204,40 @@ class EpubReaderActivity : ComponentActivity() {
     private val searchingState = mutableStateOf(false)
     private val selectionState = mutableStateOf<EpubSelectionState?>(null)
     private val noteEditState = mutableStateOf<NoteEditRequest?>(null)
+    private val replaceEditState = mutableStateOf<ReplaceQuickEditRequest?>(null)
+
+    private val fontPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                EpubFontStore.importFont(this@EpubReaderActivity, uri)
+            }
+            if (imported == null) {
+                Toast.makeText(
+                    this@EpubReaderActivity,
+                    "请选择 .ttf / .otf / .woff / .woff2 字体文件",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                refreshLocalFonts()
+                updateConfig(
+                    configState.value.copy(
+                        fontFamily = EpubFontFamily.CUSTOM,
+                        customFontFile = imported.fileName,
+                        customFontName = imported.displayName,
+                    ),
+                    markFontExplicit = true,
+                )
+                Toast.makeText(
+                    this@EpubReaderActivity,
+                    "已应用自定义字体：${imported.displayName}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
 
     private val purifyRuleCountState = mutableIntStateOf(0)
     private var shellReady = false
@@ -233,7 +290,32 @@ class EpubReaderActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Diag.init(this)
         CrashCapture.install(this)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+        )
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         originalBrightness = window.attributes.screenBrightness
 
         val uri = intent?.getStringExtra(EXTRA_URI)?.let { runCatching { Uri.parse(it) }.getOrNull() }
@@ -277,7 +359,7 @@ class EpubReaderActivity : ComponentActivity() {
             ?: bookName.substringBeforeLast('.')
         legadoBaseStyle = readLegadoBaseStyle()
         configState.value = EpubReaderConfig.load(this, legadoBaseStyle)
-        glassEnabledState.value = readMareaBlurMode(this) != MAREA_BLUR_OFF
+        refreshLocalFonts()
         applyWindowConfig(configState.value)
 
         // 加载本书书签与高亮笔记（普通 / 隐私空间隔离）
@@ -302,15 +384,20 @@ class EpubReaderActivity : ComponentActivity() {
             val controller = remember(visual.dark) {
                 ThemeController(if (visual.dark) ColorSchemeMode.Dark else ColorSchemeMode.Light)
             }
-            MiuixTheme(controller = controller) {
-                EpubReaderScreen(config = cfg, visual = visual)
+            ProvideMareaBlurMode {
+                val blurMode = LocalMareaBlurMode.current
+                CompositionLocalProvider(LocalBlurMode provides blurMode) {
+                    MiuixTheme(controller = controller) {
+                        EpubReaderScreen(config = cfg, visual = visual, blurMode = blurMode)
+                    }
+                }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        glassEnabledState.value = readMareaBlurMode(this) != MAREA_BLUR_OFF
+        refreshLocalFonts()
         if (opened) {
             val title = rulesTitle
             rulesTitle = ""
@@ -358,15 +445,38 @@ class EpubReaderActivity : ComponentActivity() {
         }
     }
 
-    private fun updateConfig(next: EpubReaderConfig) {
+    private fun refreshLocalFonts() {
+        val list = EpubFontStore.listFonts(this)
+        localFontsState.clear()
+        localFontsState.addAll(list)
+    }
+
+    private fun customFontUrlFor(cfg: EpubReaderConfig): String {
+        if (cfg.fontFamily != EpubFontFamily.CUSTOM || cfg.customFontFile.isBlank()) return ""
+        val f = EpubFontStore.resolveFontFile(this, cfg.customFontFile) ?: return ""
+        return "/fonts/${Uri.encode(f.name)}?t=${f.lastModified()}"
+    }
+
+    private fun buildStyleJson(cfg: EpubReaderConfig, visual: EpubResolvedVisual): String =
+        cfg.toJsStyleJson(
+            visual = visual,
+            insetTop = insetTopDp,
+            insetBottom = insetBottomDp,
+            insetLeft = insetLeftDp,
+            insetRight = insetRightDp,
+            customFontUrl = customFontUrlFor(cfg),
+        )
+
+    private fun updateConfig(next: EpubReaderConfig, markFontExplicit: Boolean = false) {
         val prev = configState.value
+        val fontExplicit = markFontExplicit || prev.fontFamily != next.fontFamily
         configState.value = next
-        EpubReaderConfig.save(this, next)
+        EpubReaderConfig.save(this, next, markFontExplicit = fontExplicit)
         applyWindowConfig(next)
 
         val visual = next.resolveVisual(legadoBaseStyle)
         webView?.setBackgroundColor(android.graphics.Color.parseColor(visual.backgroundCss))
-        js("window.MareaEpub.setStyle(${next.toJsStyleJson(visual)})")
+        js("window.MareaEpub.setStyle(${buildStyleJson(next, visual)})")
 
         if (prev.purifyEnabled != next.purifyEnabled) {
             js("window.MareaEpub.setPurify(${next.purifyEnabled})")
@@ -383,19 +493,78 @@ class EpubReaderActivity : ComponentActivity() {
                 fontSize = legadoBaseStyle.fontSize.coerceIn(13, 34),
                 lineHeight = legadoBaseStyle.lineHeight.toFloat().coerceIn(1.2f, 2.4f),
                 paragraphSpacing = 0.4f,
+                imageSpacing = 12,
                 marginV = 32,
                 marginH = 6,
-                fontFamily = EpubFontFamily.ORIGINAL,
+                fontFamily = EpubFontFamily.SYSTEM,
+                customFontFile = "",
+                customFontName = "",
                 fontWeight = 400,
                 textAlign = "justify",
                 columns = EpubColumnMode.AUTO,
             ),
+            markFontExplicit = true,
         )
         Toast.makeText(this, "已恢复默认排版", Toast.LENGTH_SHORT).show()
     }
 
-    private fun loadPurifyRules(title: String) {
-        if (title.isBlank() || title == rulesTitle) return
+    private fun deleteLocalFont(info: EpubLocalFontInfo) {
+        if (!EpubFontStore.deleteFont(this, info.fileName)) return
+        refreshLocalFonts()
+        val cur = configState.value
+        if (cur.fontFamily == EpubFontFamily.CUSTOM && cur.customFontFile == info.fileName) {
+            updateConfig(
+                cur.copy(
+                    fontFamily = EpubFontFamily.SYSTEM,
+                    customFontFile = "",
+                    customFontName = "",
+                ),
+                markFontExplicit = true,
+            )
+        }
+        Toast.makeText(this, "已删除字体：${info.displayName}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun saveQuickReplaceRule(
+        name: String,
+        pattern: String,
+        replacement: String,
+        isRegex: Boolean,
+        scopeOnlyThisBook: Boolean,
+    ) {
+        lifecycleScope.launch {
+            val scope = if (scopeOnlyThisBook) titleState.value.trim() else ""
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    MareaReplaceRules.addQuickReplaceRule(
+                        name = name,
+                        pattern = pattern,
+                        replacement = replacement,
+                        isRegex = isRegex,
+                        scope = scope,
+                    )
+                }
+            }
+            result.onSuccess {
+                replaceEditState.value = null
+                if (!configState.value.purifyEnabled) {
+                    updateConfig(configState.value.copy(purifyEnabled = true))
+                }
+                rulesTitle = ""
+                loadPurifyRules(titleState.value, forceApply = true)
+                Toast.makeText(this@EpubReaderActivity, "已添加替换规则并即时净化", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(
+                    this@EpubReaderActivity,
+                    "规则保存失败：${err.message ?: "请检查表达式"}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    private fun loadPurifyRules(title: String, forceApply: Boolean = false) {
+        if (title.isBlank() || (!forceApply && title == rulesTitle)) return
         rulesTitle = title
         lifecycleScope.launch {
             val pair = withContext(Dispatchers.IO) {
@@ -420,9 +589,9 @@ class EpubReaderActivity : ComponentActivity() {
             val changed = json != rulesJson
             rulesJson = json
             purifyRuleCountState.intValue = count
-            Diag.log("epub-reader: purify rules loaded title=$title count=$count changed=$changed")
+            Diag.log("epub-reader: purify rules loaded title=$title count=$count changed=$changed force=$forceApply")
             if (!opened) maybeOpen()
-            else if (changed) {
+            else if (changed || forceApply) {
                 js("window.MareaEpub.setPurify(${configState.value.purifyEnabled}, $json)")
             }
         }
@@ -436,7 +605,7 @@ class EpubReaderActivity : ComponentActivity() {
             ?: progressPrefs().getString(bookUri.toString(), "") ?: ""
         val cfg = configState.value
         val visual = cfg.resolveVisual(legadoBaseStyle)
-        val styleJson = cfg.toJsStyleJson(visual)
+        val styleJson = buildStyleJson(cfg, visual)
         val annsJson = JSONArray().apply {
             annotationsState.forEach { put(it.toJsObject()) }
         }.toString()
@@ -765,11 +934,13 @@ class EpubReaderActivity : ComponentActivity() {
                         if (obj.optBoolean("active", false)) {
                             val cfi = obj.optString("cfi")
                             val text = obj.optString("text")
+                            val rawText = obj.optString("rawText").ifBlank { text }
                             if (cfi.isNotBlank() && text.isNotBlank()) {
                                 chromeState.value = false
                                 selectionState.value = EpubSelectionState(
                                     cfi = cfi,
                                     text = text,
+                                    rawText = rawText,
                                     x = obj.optDouble("x", 0.5).toFloat(),
                                     y = obj.optDouble("y", 0.5).toFloat(),
                                 )
@@ -854,6 +1025,28 @@ class EpubReaderActivity : ComponentActivity() {
                     )
                 }
             }
+            .addPathHandler("/fonts/") { path ->
+                val cleanName = runCatching { Uri.decode(path.substringBefore('?')) }
+                    .getOrDefault(path.substringBefore('?'))
+                val fontFile = EpubFontStore.resolveFontFile(context, cleanName)
+                if (fontFile != null) {
+                    runCatching {
+                        WebResourceResponse(
+                            EpubFontStore.mimeTypeFor(fontFile.name),
+                            null,
+                            200,
+                            "OK",
+                            mapOf("Cache-Control" to "no-cache"),
+                            FileInputStream(fontFile),
+                        )
+                    }.getOrNull()
+                } else {
+                    null
+                } ?: WebResourceResponse(
+                    "text/plain", "utf-8", 404, "Not Found",
+                    emptyMap(), ByteArrayInputStream(ByteArray(0)),
+                )
+            }
             .build()
         return WebView(context).apply {
             layoutParams = android.view.ViewGroup.LayoutParams(
@@ -901,6 +1094,7 @@ class EpubReaderActivity : ComponentActivity() {
     private fun EpubReaderScreen(
         config: EpubReaderConfig,
         visual: EpubResolvedVisual,
+        blurMode: Int,
     ) {
         var showNavSheet by remember { mutableStateOf(false) }
         var navInitialTab by remember { mutableIntStateOf(0) }
@@ -911,17 +1105,59 @@ class EpubReaderActivity : ComponentActivity() {
 
         val selection = selectionState.value
         val noteEdit = noteEditState.value
+        val replaceEdit = replaceEditState.value
         val palette = rememberReaderGlassPalette(
             dark = visual.dark,
             accent = visual.accent,
-            glassEnabled = glassEnabledState.value,
+            blurMode = blurMode,
         )
 
+        // 采样系统状态栏 / 导航栏 / 刘海尺寸，经 CSS inset 传给 foliate-js：
+        // WebView 保持全屏铺满（系统栏背景延伸），由排版引擎内部做内容让位。
+        val density = LocalDensity.current
+        val statusTopDp = with(density) {
+            maxOf(
+                WindowInsets.statusBars.getTop(density),
+                WindowInsets.displayCutout.getTop(density),
+            ).toDp().value.roundToInt()
+        }
+        val navBottomDp = with(density) {
+            maxOf(
+                WindowInsets.navigationBars.getBottom(density),
+                WindowInsets.displayCutout.getBottom(density),
+            ).toDp().value.roundToInt()
+        }
+        val cutoutLeftDp = with(density) {
+            WindowInsets.displayCutout.getLeft(density, LayoutDirection.Ltr).toDp().value.roundToInt()
+        }
+        val cutoutRightDp = with(density) {
+            WindowInsets.displayCutout.getRight(density, LayoutDirection.Ltr).toDp().value.roundToInt()
+        }
+        // 页脚（11sp + 上下 padding）预留 24dp，避免正文贴到页脚或导航栏
+        val effectiveBottomInsetDp = navBottomDp + 24
+
+        LaunchedEffect(statusTopDp, effectiveBottomInsetDp, cutoutLeftDp, cutoutRightDp) {
+            val changed = insetTopDp != statusTopDp ||
+                insetBottomDp != effectiveBottomInsetDp ||
+                insetLeftDp != cutoutLeftDp ||
+                insetRightDp != cutoutRightDp
+            insetTopDp = statusTopDp
+            insetBottomDp = effectiveBottomInsetDp
+            insetLeftDp = cutoutLeftDp
+            insetRightDp = cutoutRightDp
+            if (changed && opened) {
+                val curCfg = configState.value
+                val curVis = curCfg.resolveVisual(legadoBaseStyle)
+                js("window.MareaEpub.setStyle(${buildStyleJson(curCfg, curVis)})")
+            }
+        }
+
         val anyOverlay = showNavSheet || showSearch || showSettings || showProgressJump ||
-            noteEdit != null || selection != null || chromeState.value
+            noteEdit != null || replaceEdit != null || selection != null || chromeState.value
 
         BackHandler(enabled = anyOverlay) {
             when {
+                replaceEdit != null -> replaceEditState.value = null
                 noteEdit != null -> noteEditState.value = null
                 selection != null -> js("window.MareaEpub.clearSelection()")
                 showProgressJump -> showProgressJump = false
@@ -937,7 +1173,7 @@ class EpubReaderActivity : ComponentActivity() {
                 .fillMaxSize()
                 .background(visual.background),
         ) {
-            // 1. foliate-js WebView 正文层
+            // 1. foliate-js WebView 正文层（全屏铺满，系统栏背景自然延伸，内容由 inset 让位）
             AndroidView(
                 factory = { ctx ->
                     createWebView(ctx).also {
@@ -945,11 +1181,45 @@ class EpubReaderActivity : ComponentActivity() {
                         it.setBackgroundColor(android.graphics.Color.parseColor(visual.backgroundCss))
                     }
                 },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
+                modifier = Modifier.fillMaxSize(),
             )
+
+            // 1b. 滚动模式下在状态栏与底部导航/页脚区叠加同底色柔和渐变遮罩，
+            //     既让正文背景完全沉浸延伸到系统栏，又防止滚动文字与系统时间/页脚重叠难辨
+            if (config.pageAnim == EpubPageAnim.SCROLL) {
+                if (statusTopDp > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height((statusTopDp + 12).dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        visual.background.copy(alpha = 0.94f),
+                                        visual.background.copy(alpha = 0.72f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height((navBottomDp + 38).dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    visual.background.copy(alpha = 0.78f),
+                                    visual.background.copy(alpha = 0.96f),
+                                ),
+                            ),
+                        ),
+                )
+            }
 
             // 2. 护眼暖色滤镜（对齐 Legado EyeProtection）
             if (config.eyeProtection) {
@@ -971,7 +1241,7 @@ class EpubReaderActivity : ComponentActivity() {
 
             // 3. 浮层/菜单展开时，点击正文空白处收起（不穿透翻页）
             val dismissScrimActive = (chromeState.value || showSearch || showSettings ||
-                showProgressJump || noteEdit != null) && !showNavSheet
+                showProgressJump || noteEdit != null || replaceEdit != null) && !showNavSheet
             if (dismissScrimActive) {
                 Box(
                     modifier = Modifier
@@ -984,6 +1254,7 @@ class EpubReaderActivity : ComponentActivity() {
                             showSettings = false
                             showProgressJump = false
                             noteEditState.value = null
+                            replaceEditState.value = null
                             chromeState.value = false
                         },
                 )
@@ -991,14 +1262,15 @@ class EpubReaderActivity : ComponentActivity() {
 
             // 4. 极简页脚（对齐 Legado 页脚：左下章节 + 右下百分比；浮层展开时避让隐藏）
             val hideFooter = showNavSheet || showSearch || showSettings || showProgressJump ||
-                noteEdit != null || selection != null || ttsActiveState.value || chromeState.value
+                noteEdit != null || replaceEdit != null || selection != null ||
+                ttsActiveState.value || chromeState.value
             if (!hideFooter) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -1019,7 +1291,7 @@ class EpubReaderActivity : ComponentActivity() {
 
             // 5. 顶栏（严格去重：只保留返回玻璃圆钮 + 书名/章名胶囊）+ 底部主玻璃面板
             val showMainChrome = chromeState.value && !showNavSheet && !showSearch &&
-                !showSettings && !showProgressJump && noteEdit == null
+                !showSettings && !showProgressJump && noteEdit == null && replaceEdit == null
             if (showMainChrome) {
                 ReaderTopBar(
                     title = titleState.value,
@@ -1060,7 +1332,8 @@ class EpubReaderActivity : ComponentActivity() {
 
             // 6. TTS 底部玻璃朗读条（非主菜单/设置展开时驻留底部）
             if (ttsActiveState.value && !showMainChrome && !showNavSheet &&
-                !showSearch && !showSettings && !showProgressJump && noteEdit == null
+                !showSearch && !showSettings && !showProgressJump &&
+                noteEdit == null && replaceEdit == null
             ) {
                 ReaderTtsBar(
                     playing = ttsPlayingState.value,
@@ -1084,8 +1357,8 @@ class EpubReaderActivity : ComponentActivity() {
                 )
             }
 
-            // 7. 文本选词浮动高亮条
-            if (selection != null && noteEdit == null && !showNavSheet) {
+            // 7. 文本选词浮动工具条（高亮 / 划线 / 笔记 / 替换 / 复制）
+            if (selection != null && noteEdit == null && replaceEdit == null && !showNavSheet) {
                 ReaderSelectionToolbar(
                     palette = palette,
                     onHighlight = { hex, style ->
@@ -1106,11 +1379,43 @@ class EpubReaderActivity : ComponentActivity() {
                             isExisting = false,
                         )
                     },
+                    onOpenReplace = {
+                        val selectedRaw = selection.rawText
+                        js("window.MareaEpub.clearSelection()")
+                        replaceEditState.value = ReplaceQuickEditRequest(initialPattern = selectedRaw)
+                    },
                     onCopy = {
                         copyToClipboard(selection.text)
                         js("window.MareaEpub.clearSelection()")
                     },
                     onDismiss = { js("window.MareaEpub.clearSelection()") },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            // 7b. 选中文字快速生成替换净化规则面板（直入 Legado 同一规则库并即时净化）
+            if (replaceEdit != null) {
+                ReaderReplaceRulePanel(
+                    bookTitle = titleState.value,
+                    initialPattern = replaceEdit.initialPattern,
+                    palette = palette,
+                    onSave = { name, pattern, replacement, isRegex, onlyThisBook ->
+                        saveQuickReplaceRule(name, pattern, replacement, isRegex, onlyThisBook)
+                    },
+                    onOpenFullEditor = { pattern, onlyThisBook ->
+                        replaceEditState.value = null
+                        runCatching {
+                            startActivity(
+                                LegadoReaderHostActivity.replaceEditIntent(
+                                    this@EpubReaderActivity,
+                                    space,
+                                    pattern = pattern,
+                                    scope = if (onlyThisBook) titleState.value.trim() else "",
+                                ),
+                            )
+                        }
+                    },
+                    onClose = { replaceEditState.value = null },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -1190,8 +1495,23 @@ class EpubReaderActivity : ComponentActivity() {
                     config = config,
                     visual = visual,
                     purifyRuleCount = purifyRuleCountState.intValue,
+                    localFonts = localFontsState,
                     palette = palette,
                     onUpdateConfig = { updateConfig(it) },
+                    onPickCustomFont = {
+                        runCatching { fontPickerLauncher.launch(arrayOf("*/*")) }
+                    },
+                    onSelectLocalFont = { font ->
+                        updateConfig(
+                            config.copy(
+                                fontFamily = EpubFontFamily.CUSTOM,
+                                customFontFile = font.fileName,
+                                customFontName = font.displayName,
+                            ),
+                            markFontExplicit = true,
+                        )
+                    },
+                    onDeleteLocalFont = { deleteLocalFont(it) },
                     onOpenReplaceRules = {
                         runCatching {
                             startActivity(

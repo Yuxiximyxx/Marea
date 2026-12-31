@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,11 +51,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.dsh.glasskit.MAREA_BLUR_LIQUID
+import dev.dsh.glasskit.MAREA_BLUR_OFF
+import dev.dsh.glasskit.glassBar
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
-import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.SwitchDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -76,19 +78,23 @@ import top.yukonga.miuix.kmp.icon.glass.Settings
 import top.yukonga.miuix.kmp.icon.glass.Theme
 import top.yukonga.miuix.kmp.icon.glass.Timer
 import top.yukonga.miuix.kmp.icon.glass.VolumeUp
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * 与 Legado 阅读界面、Marea GlassBar 同源的玻璃材质配色板。
- * 玻璃模式开启时使用半透明纵向渐变 + 边缘高光描边；关闭时退回实色卡片。
+ * 与 Legado 阅读界面（ReadBookMenuBar / MareaMaterial）、Marea GlassBar 同源的三档材质配色板：
+ * - [MAREA_BLUR_MIUIX] (0)：MIUIX 磨砂玻璃（glassBar 同源磨砂渐变 + GlassStrokes 描边）
+ * - [MAREA_BLUR_LIQUID] (1)：Kyant 液态玻璃（高透折射质感 + 顶缘高光描边 + 48dp 液态圆钮触控区）
+ * - [MAREA_BLUR_OFF] (2)：关闭模糊（Legado DefaultReaderMenuBottomSurface 同源实色表面 + 细描边）
  */
 internal data class ReaderGlassPalette(
     val dark: Boolean,
-    val glassEnabled: Boolean,
+    val blurMode: Int,
     val panelBrush: Brush,
+    val panelBorderBrush: Brush,
     val panelBorder: Color,
     val buttonBrush: Brush,
     val buttonBorder: Color,
@@ -100,72 +106,109 @@ internal data class ReaderGlassPalette(
     val onAccent: Color,
     val sliderTrack: Color,
     val danger: Color,
-)
+) {
+    val glassEnabled: Boolean get() = blurMode != MAREA_BLUR_OFF
+    val isLiquid: Boolean get() = blurMode == MAREA_BLUR_LIQUID
+}
 
 @Composable
 internal fun rememberReaderGlassPalette(
     dark: Boolean,
     accent: Color,
-    glassEnabled: Boolean,
-): ReaderGlassPalette = remember(dark, accent, glassEnabled) {
-    if (dark) {
-        val panelBrush = if (glassEnabled) {
-            Brush.verticalGradient(listOf(Color(0xEB28282F), Color(0xE618181D)))
+    blurMode: Int,
+): ReaderGlassPalette {
+    val surfaceContainerHigh = MiuixTheme.colorScheme.surfaceContainerHigh
+    val outlineVariant = MiuixTheme.colorScheme.outline
+    return remember(dark, accent, blurMode, surfaceContainerHigh, outlineVariant) {
+        val isOff = blurMode == MAREA_BLUR_OFF
+        val isLiquid = blurMode == MAREA_BLUR_LIQUID
+        if (dark) {
+            val panelBrush = when {
+                isOff -> Brush.verticalGradient(listOf(surfaceContainerHigh, surfaceContainerHigh))
+                isLiquid -> Brush.verticalGradient(
+                    listOf(Color(0xD62E2E37), Color(0xCC1E1E25), Color(0xD617171D)),
+                )
+                else -> Brush.verticalGradient(listOf(Color(0xF02B2B31), Color(0xE81A1A20)))
+            }
+            val buttonBrush = when {
+                isOff -> Brush.verticalGradient(listOf(Color(0xFF2B2B32), Color(0xFF2B2B32)))
+                isLiquid -> Brush.verticalGradient(listOf(Color(0xD93C3C47), Color(0xC924242C)))
+                else -> Brush.verticalGradient(listOf(Color(0xEB32323A), Color(0xE0222228)))
+            }
+            val borderColor = when {
+                isOff -> outlineVariant.copy(alpha = 0.28f)
+                isLiquid -> Color.White.copy(alpha = 0.28f)
+                else -> Color.White.copy(alpha = 0.18f)
+            }
+            val borderBrush = when {
+                isLiquid -> Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.24f)),
+                )
+                else -> Brush.verticalGradient(listOf(borderColor, borderColor))
+            }
+            ReaderGlassPalette(
+                dark = true,
+                blurMode = blurMode,
+                panelBrush = panelBrush,
+                panelBorderBrush = borderBrush,
+                panelBorder = borderColor,
+                buttonBrush = buttonBrush,
+                buttonBorder = if (isLiquid) Color.White.copy(alpha = 0.30f) else borderColor,
+                cardBg = Color.White.copy(alpha = if (isLiquid) 0.095f else 0.075f),
+                cardActiveBg = accent.copy(alpha = 0.22f),
+                fg = Color(0xFFF2F2F7),
+                subFg = Color(0xFF9E9EA8),
+                accent = accent,
+                onAccent = Color(0xFF0E1420),
+                sliderTrack = Color.White.copy(alpha = 0.16f),
+                danger = Color(0xFFFF6961),
+            )
         } else {
-            Brush.verticalGradient(listOf(Color(0xFF1F1F24), Color(0xFF1F1F24)))
+            val panelBrush = when {
+                isOff -> Brush.verticalGradient(listOf(surfaceContainerHigh, surfaceContainerHigh))
+                isLiquid -> Brush.verticalGradient(
+                    listOf(Color(0xDEFFFFFF), Color(0xD4F3F6FB), Color(0xDEE8ECF4)),
+                )
+                else -> Brush.verticalGradient(listOf(Color(0xF0FFFFFF), Color(0xE8E7EAF0)))
+            }
+            val buttonBrush = when {
+                isOff -> Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFFFFF)))
+                isLiquid -> Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0xD4EFF2F8)))
+                else -> Brush.verticalGradient(listOf(Color(0xF2FFFFFF), Color(0xE6EEF0F5)))
+            }
+            val borderColor = when {
+                isOff -> outlineVariant.copy(alpha = 0.24f)
+                isLiquid -> Color.White.copy(alpha = 0.92f)
+                else -> Color.White.copy(alpha = 0.85f)
+            }
+            val borderBrush = when {
+                isLiquid -> Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.96f), Color.Black.copy(alpha = 0.06f), Color.White.copy(alpha = 0.72f)),
+                )
+                else -> Brush.verticalGradient(listOf(borderColor, Color.Black.copy(alpha = 0.07f)))
+            }
+            ReaderGlassPalette(
+                dark = false,
+                blurMode = blurMode,
+                panelBrush = panelBrush,
+                panelBorderBrush = borderBrush,
+                panelBorder = if (isOff) outlineVariant.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.08f),
+                buttonBrush = buttonBrush,
+                buttonBorder = if (isLiquid) Color.White.copy(alpha = 0.90f) else Color.Black.copy(alpha = 0.09f),
+                cardBg = Color.Black.copy(alpha = if (isLiquid) 0.055f else 0.045f),
+                cardActiveBg = accent.copy(alpha = 0.14f),
+                fg = Color(0xFF1E1E22),
+                subFg = Color(0xFF6B6B73),
+                accent = accent,
+                onAccent = Color.White,
+                sliderTrack = Color.Black.copy(alpha = 0.12f),
+                danger = Color(0xFFD93829),
+            )
         }
-        val buttonBrush = if (glassEnabled) {
-            Brush.verticalGradient(listOf(Color(0xDE32323A), Color(0xD4222228)))
-        } else {
-            Brush.verticalGradient(listOf(Color(0xFF28282F), Color(0xFF28282F)))
-        }
-        ReaderGlassPalette(
-            dark = true,
-            glassEnabled = glassEnabled,
-            panelBrush = panelBrush,
-            panelBorder = Color.White.copy(alpha = if (glassEnabled) 0.16f else 0.08f),
-            buttonBrush = buttonBrush,
-            buttonBorder = Color.White.copy(alpha = if (glassEnabled) 0.20f else 0.10f),
-            cardBg = Color.White.copy(alpha = 0.075f),
-            cardActiveBg = accent.copy(alpha = 0.22f),
-            fg = Color(0xFFF2F2F7),
-            subFg = Color(0xFF9E9EA8),
-            accent = accent,
-            onAccent = Color(0xFF0E1420),
-            sliderTrack = Color.White.copy(alpha = 0.16f),
-            danger = Color(0xFFFF6961),
-        )
-    } else {
-        val panelBrush = if (glassEnabled) {
-            Brush.verticalGradient(listOf(Color(0xF0FFFFFF), Color(0xE8ECEFF4)))
-        } else {
-            Brush.verticalGradient(listOf(Color(0xFFF8F8FA), Color(0xFFF8F8FA)))
-        }
-        val buttonBrush = if (glassEnabled) {
-            Brush.verticalGradient(listOf(Color(0xF2FFFFFF), Color(0xE6F0F2F6)))
-        } else {
-            Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFFFFF)))
-        }
-        ReaderGlassPalette(
-            dark = false,
-            glassEnabled = glassEnabled,
-            panelBrush = panelBrush,
-            panelBorder = Color.Black.copy(alpha = 0.08f),
-            buttonBrush = buttonBrush,
-            buttonBorder = Color.Black.copy(alpha = 0.09f),
-            cardBg = Color.Black.copy(alpha = 0.045f),
-            cardActiveBg = accent.copy(alpha = 0.14f),
-            fg = Color(0xFF1E1E22),
-            subFg = Color(0xFF6B6B73),
-            accent = accent,
-            onAccent = Color.White,
-            sliderTrack = Color.Black.copy(alpha = 0.12f),
-            danger = Color(0xFFD93829),
-        )
     }
 }
 
-/** 玻璃圆钮：40dp 实体圆 + 44dp 触控热区，对齐 Legado ReadMenuGlassButtonSurface。 */
+/** 玻璃圆钮：40dp 实体圆 + 48dp(液态)/44dp 触控热区，对齐 Legado ReadMenuGlassButtonSurface。 */
 @Composable
 internal fun ReaderGlassCircleButton(
     icon: ImageVector,
@@ -180,9 +223,10 @@ internal fun ReaderGlassCircleButton(
     val borderColor = if (selected) palette.accent else palette.buttonBorder
     val borderWidth = if (selected) 1.5.dp else 1.dp
     val tint = if (selected) palette.accent else palette.fg
+    val outerSize = if (palette.isLiquid && size >= 40.dp) size + 8.dp else size + 4.dp
     Box(
         modifier = modifier
-            .size(size + 4.dp)
+            .size(outerSize)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -193,7 +237,15 @@ internal fun ReaderGlassCircleButton(
         Box(
             modifier = Modifier
                 .size(size)
-                .shadow(if (palette.dark) 6.dp else 5.dp, CircleShape)
+                .shadow(
+                    elevation = when {
+                        !palette.glassEnabled -> 2.dp
+                        palette.isLiquid -> 9.dp
+                        palette.dark -> 6.dp
+                        else -> 5.dp
+                    },
+                    shape = CircleShape,
+                )
                 .clip(CircleShape)
                 .background(
                     if (selected) Brush.verticalGradient(listOf(palette.cardActiveBg, palette.cardActiveBg))
@@ -212,24 +264,47 @@ internal fun ReaderGlassCircleButton(
     }
 }
 
-/** 底部/浮层玻璃面板容器：圆角 26dp、玻璃渐变 + 边缘高光描边 + 拦截点击防穿透翻页。 */
+/**
+ * 底部/浮层材质面板容器：与 Legado ReadBookMenuBar & glasskit glassBar 对齐：
+ * - MIUIX 磨砂档：调用共享 glasskit glassBar 材质
+ * - 液态玻璃档：高透玻璃渐变 + 顶缘高光描边 + 柔光投影
+ * - 关闭模糊档：对齐 Legado DefaultReaderMenuBottomSurface 实色表面 + 细描边
+ */
 @Composable
 internal fun ReaderGlassPanel(
     palette: ReaderGlassPalette,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 26.dp,
+    cornerRadius: Dp = 28.dp,
     horizontalPadding: Dp = 16.dp,
     verticalPadding: Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(if (palette.dark) 18.dp else 14.dp, shape)
+    val surfaceModifier = when (palette.blurMode) {
+        MAREA_BLUR_OFF -> Modifier
+            .shadow(4.dp, shape)
             .clip(shape)
             .background(palette.panelBrush)
             .border(1.dp, palette.panelBorder, shape)
+        MAREA_BLUR_LIQUID -> Modifier
+            .shadow(if (palette.dark) 22.dp else 18.dp, shape)
+            .clip(shape)
+            .background(palette.panelBrush)
+            .border(BorderStroke(1.2.dp, palette.panelBorderBrush), shape)
+        else -> Modifier
+            .shadow(if (palette.dark) 16.dp else 12.dp, shape)
+            .glassBar(
+                backdrop = null,
+                corner = cornerRadius,
+                blurEnabled = true,
+                textureBlurEnabled = false,
+                liquid = null,
+            )
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(surfaceModifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -449,14 +524,32 @@ internal fun ReaderTopBar(
             palette = palette,
             onClick = onBack,
         )
+        val topPillSurface = when (palette.blurMode) {
+            MAREA_BLUR_OFF -> Modifier
+                .shadow(2.dp, pillShape)
+                .clip(pillShape)
+                .background(palette.buttonBrush)
+                .border(1.dp, palette.buttonBorder, pillShape)
+            MAREA_BLUR_LIQUID -> Modifier
+                .shadow(if (palette.dark) 12.dp else 9.dp, pillShape)
+                .clip(pillShape)
+                .background(palette.buttonBrush)
+                .border(BorderStroke(1.1.dp, palette.panelBorderBrush), pillShape)
+            else -> Modifier
+                .shadow(if (palette.dark) 8.dp else 6.dp, pillShape)
+                .glassBar(
+                    backdrop = null,
+                    corner = 21.dp,
+                    blurEnabled = true,
+                    textureBlurEnabled = false,
+                    liquid = null,
+                )
+        }
         Row(
             modifier = Modifier
                 .weight(1f)
                 .height(42.dp)
-                .shadow(if (palette.dark) 8.dp else 6.dp, pillShape)
-                .clip(pillShape)
-                .background(palette.buttonBrush)
-                .border(1.dp, palette.buttonBorder, pillShape)
+                .then(topPillSurface)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -718,8 +811,12 @@ internal fun ReaderSettingsPanel(
     config: EpubReaderConfig,
     visual: EpubResolvedVisual,
     purifyRuleCount: Int,
+    localFonts: List<EpubLocalFontInfo>,
     palette: ReaderGlassPalette,
     onUpdateConfig: (EpubReaderConfig) -> Unit,
+    onPickCustomFont: () -> Unit,
+    onSelectLocalFont: (EpubLocalFontInfo) -> Unit,
+    onDeleteLocalFont: (EpubLocalFontInfo) -> Unit,
     onOpenReplaceRules: () -> Unit,
     onResetTypography: () -> Unit,
     onClose: () -> Unit,
@@ -767,7 +864,7 @@ internal fun ReaderSettingsPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 370.dp)
+                    .heightIn(max = 390.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -780,8 +877,12 @@ internal fun ReaderSettingsPanel(
                     )
                     1 -> SettingsTypographyTab(
                         config = config,
+                        localFonts = localFonts,
                         palette = palette,
                         onUpdateConfig = onUpdateConfig,
+                        onPickCustomFont = onPickCustomFont,
+                        onSelectLocalFont = onSelectLocalFont,
+                        onDeleteLocalFont = onDeleteLocalFont,
                     )
                     else -> SettingsMoreTab(
                         config = config,
@@ -1029,7 +1130,7 @@ private fun SettingsAppearanceTab(
         }
     }
 
-    // 翻页动画（对齐 Legado PageAnim）
+    // 翻页动画（对齐 Legado PageAnim：仿真 / 覆盖 / 滑动 / 滚动 / 渐变 / 无动画）
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1045,7 +1146,21 @@ private fun SettingsAppearanceTab(
             color = palette.fg,
         )
         ReaderChoiceRow(
-            options = EpubPageAnim.entries.map { it to it.label },
+            options = listOf(
+                EpubPageAnim.SIMULATION to EpubPageAnim.SIMULATION.label,
+                EpubPageAnim.COVER to EpubPageAnim.COVER.label,
+                EpubPageAnim.SLIDE to EpubPageAnim.SLIDE.label,
+            ),
+            selected = config.pageAnim,
+            palette = palette,
+            onSelect = { onUpdateConfig(config.copy(pageAnim = it)) },
+        )
+        ReaderChoiceRow(
+            options = listOf(
+                EpubPageAnim.SCROLL to EpubPageAnim.SCROLL.label,
+                EpubPageAnim.FADE to EpubPageAnim.FADE.label,
+                EpubPageAnim.NONE to EpubPageAnim.NONE.label,
+            ),
             selected = config.pageAnim,
             palette = palette,
             onSelect = { onUpdateConfig(config.copy(pageAnim = it)) },
@@ -1056,10 +1171,14 @@ private fun SettingsAppearanceTab(
 @Composable
 private fun SettingsTypographyTab(
     config: EpubReaderConfig,
+    localFonts: List<EpubLocalFontInfo>,
     palette: ReaderGlassPalette,
     onUpdateConfig: (EpubReaderConfig) -> Unit,
+    onPickCustomFont: () -> Unit,
+    onSelectLocalFont: (EpubLocalFontInfo) -> Unit,
+    onDeleteLocalFont: (EpubLocalFontInfo) -> Unit,
 ) {
-    // 字体选择
+    // 字体选择（默认跟随系统 + 原书 / 无衬线 / 衬线 / 等宽 + 自定义本地字体）
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1068,13 +1187,152 @@ private fun SettingsTypographyTab(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("字体", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = palette.fg)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "字体",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.fg,
+                modifier = Modifier.weight(1f),
+            )
+            val curFontDesc = if (config.fontFamily == EpubFontFamily.CUSTOM && config.customFontName.isNotBlank()) {
+                config.customFontName
+            } else {
+                config.fontFamily.label
+            }
+            Text(
+                text = curFontDesc,
+                fontSize = 12.sp,
+                color = palette.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         ReaderChoiceRow(
-            options = EpubFontFamily.entries.map { it to it.label },
+            options = listOf(
+                EpubFontFamily.SYSTEM to EpubFontFamily.SYSTEM.label,
+                EpubFontFamily.ORIGINAL to EpubFontFamily.ORIGINAL.label,
+                EpubFontFamily.SANS to EpubFontFamily.SANS.label,
+            ),
             selected = config.fontFamily,
             palette = palette,
             onSelect = { onUpdateConfig(config.copy(fontFamily = it)) },
         )
+        ReaderChoiceRow(
+            options = listOf(
+                EpubFontFamily.SERIF to EpubFontFamily.SERIF.label,
+                EpubFontFamily.MONO to EpubFontFamily.MONO.label,
+                EpubFontFamily.CUSTOM to EpubFontFamily.CUSTOM.label,
+            ),
+            selected = config.fontFamily,
+            palette = palette,
+            onSelect = { picked ->
+                if (picked == EpubFontFamily.CUSTOM) {
+                    val existing = localFonts.firstOrNull { it.fileName == config.customFontFile }
+                        ?: localFonts.firstOrNull()
+                    if (existing != null) {
+                        onSelectLocalFont(existing)
+                    } else {
+                        onPickCustomFont()
+                    }
+                } else {
+                    onUpdateConfig(config.copy(fontFamily = picked))
+                }
+            },
+        )
+
+        // 本地字体文件导入与快速切换（与 Legado 共享私有字体目录）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.cardBg)
+                .clickable(onClick = onPickCustomFont)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "选择本地字体文件",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.fg,
+                )
+                Text(
+                    text = if (config.customFontName.isNotBlank()) {
+                        "当前自定义：${config.customFontName}（支持 ttf/otf/woff2）"
+                    } else {
+                        "支持 .ttf / .otf / .woff / .woff2，与 Legado 字体库共用"
+                    },
+                    fontSize = 11.sp,
+                    color = palette.subFg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.cardActiveBg)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = "导入",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.accent,
+                )
+            }
+        }
+
+        if (localFonts.isNotEmpty()) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                items(localFonts, key = { it.fileName }) { font ->
+                    val active = config.fontFamily == EpubFontFamily.CUSTOM &&
+                        config.customFontFile == font.fileName
+                    val chipShape = RoundedCornerShape(10.dp)
+                    Row(
+                        modifier = Modifier
+                            .clip(chipShape)
+                            .background(if (active) palette.cardActiveBg else palette.cardBg)
+                            .border(
+                                1.dp,
+                                if (active) palette.accent.copy(alpha = 0.65f) else palette.panelBorder,
+                                chipShape,
+                            )
+                            .clickable { onSelectLocalFont(font) }
+                            .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = font.displayName,
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (active) palette.accent else palette.fg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            imageVector = MiuixIcons.Glass.Close,
+                            contentDescription = "删除字体",
+                            modifier = Modifier
+                                .size(13.dp)
+                                .clickable { onDeleteLocalFont(font) },
+                            tint = palette.subFg,
+                        )
+                    }
+                }
+            }
+        }
+
         Spacer(Modifier.height(2.dp))
         Text("字重", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = palette.fg)
         ReaderChoiceRow(
@@ -1085,7 +1343,7 @@ private fun SettingsTypographyTab(
         )
     }
 
-    // 行距 & 段距
+    // 行距、段距与图片间距
     ReaderSliderCard(
         title = "行距",
         valueText = String.format(Locale.US, "%.1fx", config.lineHeight),
@@ -1108,6 +1366,18 @@ private fun SettingsTypographyTab(
         onValueChange = {
             val snapped = (it * 10f).roundToInt() / 10f
             onUpdateConfig(config.copy(paragraphSpacing = snapped.coerceIn(0.2f, 1.4f)))
+        },
+    )
+    ReaderSliderCard(
+        title = "图片间距",
+        valueText = "${config.imageSpacing} px",
+        value = config.imageSpacing.toFloat(),
+        valueRange = 0f..48f,
+        steps = 23,
+        palette = palette,
+        onValueChange = {
+            val snapped = ((it / 2f).roundToInt() * 2).coerceIn(0, 48)
+            onUpdateConfig(config.copy(imageSpacing = snapped))
         },
     )
 
@@ -1273,13 +1543,9 @@ private fun SettingsSwitchRow(
                 color = palette.subFg,
             )
         }
-        Switch(
+        AppSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.switchColors(
-                checkedTrackColor = palette.accent,
-                checkedThumbColor = palette.onAccent,
-            ),
         )
     }
 }
@@ -1828,32 +2094,52 @@ internal fun ReaderSelectionToolbar(
     palette: ReaderGlassPalette,
     onHighlight: (hexColor: String, style: String) -> Unit,
     onOpenNote: () -> Unit,
+    onOpenReplace: () -> Unit,
     onCopy: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val pill = RoundedCornerShape(24.dp)
-    Row(
-        modifier = modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 14.dp)
-            .shadow(16.dp, pill)
+    val pillSurface = when (palette.blurMode) {
+        MAREA_BLUR_OFF -> Modifier
+            .shadow(6.dp, pill)
             .clip(pill)
             .background(palette.panelBrush)
             .border(1.dp, palette.panelBorder, pill)
+        MAREA_BLUR_LIQUID -> Modifier
+            .shadow(18.dp, pill)
+            .clip(pill)
+            .background(palette.panelBrush)
+            .border(BorderStroke(1.2.dp, palette.panelBorderBrush), pill)
+        else -> Modifier
+            .shadow(14.dp, pill)
+            .glassBar(
+                backdrop = null,
+                corner = 24.dp,
+                blurEnabled = true,
+                textureBlurEnabled = false,
+                liquid = null,
+            )
+    }
+    Row(
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .then(pillSurface)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) {}
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         // 4 色高亮圆点
         EPUB_HIGHLIGHT_COLORS.forEach { swatch ->
             Box(
                 modifier = Modifier
-                    .size(26.dp)
+                    .size(24.dp)
                     .clip(CircleShape)
                     .background(swatch.color)
                     .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape)
@@ -1874,7 +2160,7 @@ internal fun ReaderSelectionToolbar(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
-                .background(palette.cardActiveBg)
+                .background(palette.cardBg)
                 .clickable(onClick = onOpenNote)
                 .padding(horizontal = 9.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1884,16 +2170,39 @@ internal fun ReaderSelectionToolbar(
                 imageVector = MiuixIcons.Glass.Notes,
                 contentDescription = "笔记",
                 modifier = Modifier.size(14.dp),
+                tint = palette.fg,
+            )
+            Text(text = "笔记", fontSize = 12.sp, color = palette.fg)
+        }
+        // 替换（对齐 Legado TXT 选词直接生成替换净化规则并即时生效）
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.cardActiveBg)
+                .clickable(onClick = onOpenReplace)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = MiuixIcons.Glass.Edit,
+                contentDescription = "替换净化",
+                modifier = Modifier.size(14.dp),
                 tint = palette.accent,
             )
-            Text(text = "笔记", fontSize = 12.sp, color = palette.accent)
+            Text(
+                text = "替换",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.accent,
+            )
         }
         // 复制
         Icon(
             imageVector = MiuixIcons.Glass.Copy,
             contentDescription = "复制",
             modifier = Modifier
-                .size(20.dp)
+                .size(19.dp)
                 .clickable(onClick = onCopy),
             tint = palette.fg,
         )
@@ -1906,6 +2215,169 @@ internal fun ReaderSelectionToolbar(
                 .clickable(onClick = onDismiss),
             tint = palette.subFg,
         )
+    }
+}
+
+/**
+ * 选词快速生成替换净化规则面板：直接写入 Legado 同一套 replace_rules 规则库并即时重载净化当前章节。
+ */
+@Composable
+internal fun ReaderReplaceRulePanel(
+    bookTitle: String,
+    initialPattern: String,
+    palette: ReaderGlassPalette,
+    onSave: (name: String, pattern: String, replacement: String, isRegex: Boolean, onlyThisBook: Boolean) -> Unit,
+    onOpenFullEditor: (pattern: String, onlyThisBook: Boolean) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var pattern by remember(initialPattern) { mutableStateOf(initialPattern) }
+    var replacement by remember(initialPattern) { mutableStateOf("") }
+    var isRegex by remember(initialPattern) { mutableStateOf(false) }
+    var onlyThisBook by remember(initialPattern) { mutableStateOf(bookTitle.isNotBlank()) }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        ReaderGlassPanel(palette = palette) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "新增替换净化规则",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.fg,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "高级编辑",
+                    fontSize = 12.sp,
+                    color = palette.accent,
+                    modifier = Modifier
+                        .clickable { onOpenFullEditor(pattern, onlyThisBook) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+                Text(
+                    text = "取消",
+                    fontSize = 13.sp,
+                    color = palette.subFg,
+                    modifier = Modifier
+                        .clickable(onClick = onClose)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            TextField(
+                value = pattern,
+                onValueChange = { pattern = it },
+                label = "替换内容（匹配原文）",
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            TextField(
+                value = replacement,
+                onValueChange = { replacement = it },
+                label = "替换为（留空即删除净化）",
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            // 作用范围选择
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "作用范围",
+                    fontSize = 12.sp,
+                    color = palette.subFg,
+                )
+                ReaderChoiceRow(
+                    options = listOf(
+                        true to if (bookTitle.isNotBlank()) "仅本书" else "仅当前书",
+                        false to "全部书籍",
+                    ),
+                    selected = onlyThisBook,
+                    palette = palette,
+                    onSelect = { onlyThisBook = it },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // 正则开关
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.cardBg)
+                    .clickable { isRegex = !isRegex }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "使用正则表达式",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.fg,
+                    )
+                    Text(
+                        text = "关闭时按纯文本精确匹配，与 Legado 选词规则一致",
+                        fontSize = 11.sp,
+                        color = palette.subFg,
+                    )
+                }
+                AppSwitch(
+                    checked = isRegex,
+                    onCheckedChange = { isRegex = it },
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "写入 Legado 规则库并立即生效",
+                    fontSize = 11.sp,
+                    color = palette.subFg,
+                    modifier = Modifier.weight(1f),
+                )
+                val canSave = pattern.isNotEmpty()
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (canSave) palette.accent else palette.cardBg)
+                        .clickable(enabled = canSave) {
+                            val ruleName = pattern.trim().replace('\n', ' ').take(24)
+                            onSave(ruleName, pattern, replacement, isRegex, onlyThisBook)
+                        }
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                ) {
+                    Text(
+                        text = "保存并净化",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (canSave) palette.onAccent else palette.subFg,
+                    )
+                }
+            }
+        }
     }
 }
 
