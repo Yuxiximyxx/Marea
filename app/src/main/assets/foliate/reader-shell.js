@@ -11,6 +11,10 @@ const emit = obj => {
 let view = null
 let fontSize = 18
 let dark = false
+let purifyOn = true
+let purifyRules = []
+let lastCfi = ''
+let purifyRulesRaw = []
 
 const css = () => `
     html { color-scheme: ${dark ? 'dark' : 'light'}; font-size: ${fontSize}px; }
@@ -22,6 +26,76 @@ const css = () => `
 const applyStyle = () => {
     document.body.classList.toggle('dark', dark)
     try { view?.renderer?.setStyles?.(css()) } catch (e) { /* fixed-layout has no setStyles */ }
+}
+
+
+// 替换净化（v1.13.1）：复用 Legado 已启用的正文替换规则（原生侧从同一
+// Room 库读出传入），章节 load 事件在分页渲染前触发，此时只改文本节点
+// 的 nodeValue，不动标签结构，CFI 元素路径不变。@js: 规则依赖 Rhino
+// 绑定（result/chapter/book），壳页 CSP 禁 eval，跳过并计数上报。
+const compileRule = rule => {
+    if (!rule.pattern) return null
+    if (rule.replacement?.startsWith('@js:')) return 'skip-js'
+    if (!rule.isRegex) return { literal: rule.pattern, replacement: rule.replacement ?? '' }
+    let pattern = rule.pattern
+    let flags = 'g'
+    const inline = pattern.match(/^\(\?([ims]+)\)/)
+    if (inline) { flags += inline[1]; pattern = pattern.slice(inline[0].length) }
+    // Java \Q...\E 字面段转义
+    pattern = pattern.replace(/\\Q([\s\S]*?)\\E/g, (_, lit) =>
+        lit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    if (pattern.includes('\\p{')) flags += 'u'
+    try {
+        return { regex: new RegExp(pattern, [...new Set(flags)].join('')),
+                 replacement: jsReplacement(rule.replacement ?? '') }
+    } catch (e) { return 'skip-invalid' }
+}
+
+// Java appendReplacement 替换串 -> JS replace 替换串：
+// $0 是整段匹配（JS 写 $&），\$ 是字面 $（JS 写 $$），$1..$9 两边一致。
+const jsReplacement = rep => rep
+    .replace(/\\\$/g, '\u0001')
+    .replace(/\$0(?!\d)/g, () => '$&')
+    .replace(/\u0001/g, () => '$$')
+
+const setPurifyRules = (rules, on) => {
+    purifyOn = !!on
+    purifyRules = []
+    let skipped = 0
+    for (const rule of rules ?? []) {
+        const compiled = compileRule(rule)
+        if (compiled === 'skip-js' || compiled === 'skip-invalid') skipped++
+        else if (compiled) purifyRules.push(compiled)
+    }
+    return skipped
+}
+
+const purifyDoc = doc => {
+    if (!purifyOn || !purifyRules.length || !doc?.body) return
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, {
+        acceptNode: node => {
+            const tag = node.parentElement?.tagName
+            return (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA')
+                ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+        },
+    })
+    const nodes = []
+    while (walker.nextNode()) nodes.push(walker.currentNode)
+    for (const node of nodes) {
+        let text = node.nodeValue
+        if (!text?.trim()) continue
+        for (const rule of purifyRules) {
+            text = rule.regex
+                ? text.replace(rule.regex, rule.replacement)
+                : text.split(rule.literal).join(rule.replacement)
+        }
+        if (text !== node.nodeValue) node.nodeValue = text
+    }
+}
+
+const reloadCurrent = () => {
+    // 同章节重新 display 会重新 load 文档，净化开关/规则变更即时生效
+    if (view && lastCfi) view.goTo(lastCfi)?.catch?.(() => {})
 }
 
 const flattenToc = (items, depth, out) => {
@@ -50,6 +124,7 @@ async function open(name, cfi) {
         document.body.append(view)
         view.addEventListener('relocate', e => {
             const d = e.detail ?? {}
+            lastCfi = d.cfi ?? lastCfi
             emit({
                 type: 'relocate',
                 cfi: d.cfi ?? '',
@@ -60,6 +135,7 @@ async function open(name, cfi) {
         view.addEventListener('load', e => {
             const doc = e.detail?.doc
             if (!doc) return
+            try { purifyDoc(doc) } catch (err) { /* 单章净化失败不挡阅读 */ }
             doc.addEventListener('click', ev => {
                 const w = doc.documentElement?.clientWidth || window.innerWidth
                 const x = ev.clientX / Math.max(w, 1)
@@ -82,10 +158,19 @@ async function open(name, cfi) {
 }
 
 window.MareaEpub = {
-    open: (name, cfi, size, isDark) => {
+    open: (name, cfi, size, isDark, rules, purify) => {
         fontSize = size || 18
         dark = !!isDark
+        purifyRulesRaw = rules ?? []
+        const skipped = setPurifyRules(purifyRulesRaw, purify)
+        if (skipped) emit({ type: 'purify-skipped', count: skipped })
         open(name, cfi)
+    },
+    setPurify: (on, rules) => {
+        const skipped = setPurifyRules(rules ?? purifyRulesRaw, on)
+        if (rules) purifyRulesRaw = rules
+        if (skipped) emit({ type: 'purify-skipped', count: skipped })
+        reloadCurrent()
     },
     next: () => view?.next(),
     prev: () => view?.prev(),

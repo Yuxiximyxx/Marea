@@ -100,6 +100,14 @@ class LegadoReaderHostActivity : AppCompatActivity() {
         const val EXTRA_URI = "txt_reader_uri"
         const val EXTRA_NAME = "txt_reader_name"
         const val EXTRA_SPACE = "txt_reader_space"
+        const val EXTRA_OPEN_RULES = "open_replace_rules"
+
+        /** 只打开替换净化规则管理页（foliate epub 阅读器入口，v1.13.1）。 */
+        fun rulesIntent(context: Context, space: Int): Intent =
+            Intent(context, LegadoReaderHostActivity::class.java).apply {
+                putExtra(EXTRA_OPEN_RULES, true)
+                putExtra(EXTRA_SPACE, space)
+            }
 
         fun intent(context: Context, uri: Uri, name: String?, space: Int): Intent =
             Intent(context, LegadoReaderHostActivity::class.java).apply {
@@ -154,6 +162,10 @@ class LegadoReaderHostActivity : AppCompatActivity() {
             Diag.log("legado-host: private session registered gen=$sessionGeneration")
         }
         Diag.log("legado-host: create uri=$uri")
+        if (intent?.getBooleanExtra(EXTRA_OPEN_RULES, false) == true) {
+            setContent { HostTheme { LegadoReaderNav(bookUrl = null, rulesOnly = true) } }
+            return
+        }
         if (uri == null) {
             Diag.log("legado-host: no uri, finish")
             finish()
@@ -188,38 +200,7 @@ class LegadoReaderHostActivity : AppCompatActivity() {
                 finish()
                 return@launch
             }
-            setContent {
-                // exp.1 黑屏根因：宿主裸 setContent，没套 Legado 自家宿主
-                // BaseComposeActivity 的 AppTheme——LocalLegadoColorScheme 的
-                // 默认工厂是 error("No ColorScheme provided")，阅读页组合期多处
-                // 读 LegadoTheme.colorScheme，一读即抛、页面永不渲染并拖垮进程。
-                // 这里按 BaseComposeActivity 原样补齐主题环境后再挂导航。
-                val uiConfiguration by appUiConfigurationGateway.configuration
-                    .collectAsStateWithLifecycle(appUiConfigurationGateway.currentConfiguration)
-                AppTheme(configuration = uiConfiguration) {
-                    // exp.7 沉浸：本宿主没有 BaseComposeActivity 的窗口背景同步，
-                    // 未绘制区露的是主题动态色、与 Legado 页面底色异色成带；
-                    // 补一层与 Legado 宿主同口径的全幅页面底色（阅读页正文背景
-                    // 自绘于其上，不受影响），并注入 Marea 材质档位。
-                    val pageBackground =
-                        if (ThemeResolver.isMiuixEngine(LegadoTheme.composeEngine)) {
-                            // exp.9：与 BaseComposeActivity 同口径改绑 background
-                            //（Miuix 暗色 surface 为纯黑，不是页面底色）。
-                            MiuixTheme.colorScheme.background
-                        } else {
-                            LegadoTheme.colorScheme.background
-                        }
-                    ProvideMareaBlurMode {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(pageBackground)
-                        ) {
-                            LegadoReaderNav(bookUrl = book.bookUrl)
-                        }
-                    }
-                }
-            }
+            setContent { HostTheme { LegadoReaderNav(bookUrl = book.bookUrl) } }
             Diag.log("legado-host: content set")
         }
     }
@@ -336,9 +317,47 @@ class LegadoReaderHostActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * exp.1 黑屏根因：宿主裸 setContent，没套 Legado 自家宿主
+     * BaseComposeActivity 的 AppTheme——LocalLegadoColorScheme 的默认工厂是
+     * error("No ColorScheme provided")，阅读页组合期多处读
+     * LegadoTheme.colorScheme，一读即抛。按原样补齐主题环境；
+     * exp.7 再补全幅页面底色与 Marea 材质档位注入。
+     */
     @Composable
-    private fun LegadoReaderNav(bookUrl: String) {
-        val backStack = rememberNavBackStack(MainRouteReadBook(bookUrl = bookUrl, inBookshelf = true))
+    private fun HostTheme(content: @Composable () -> Unit) {
+        val uiConfiguration by appUiConfigurationGateway.configuration
+            .collectAsStateWithLifecycle(appUiConfigurationGateway.currentConfiguration)
+        AppTheme(configuration = uiConfiguration) {
+            val pageBackground =
+                if (ThemeResolver.isMiuixEngine(LegadoTheme.composeEngine)) {
+                    // exp.9：与 BaseComposeActivity 同口径改绑 background
+                    //（Miuix 暗色 surface 为纯黑，不是页面底色）。
+                    MiuixTheme.colorScheme.background
+                } else {
+                    LegadoTheme.colorScheme.background
+                }
+            ProvideMareaBlurMode {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(pageBackground)
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun LegadoReaderNav(bookUrl: String?, rulesOnly: Boolean = false) {
+        val backStack = rememberNavBackStack(
+            if (rulesOnly) {
+                MainRouteReplaceRules()
+            } else {
+                MainRouteReadBook(bookUrl = bookUrl, inBookshelf = true)
+            },
+        )
         LaunchedEffect(backStack) {
             snapshotFlow { backStack.lastOrNull() }.collect {
                 navRouteTracker.onBackStackChanged(backStack)

@@ -43,6 +43,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.lifecycleScope
+import io.legado.app.data.appDb
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Text
@@ -130,6 +136,13 @@ class EpubReaderActivity : ComponentActivity() {
     private val loadingState = mutableStateOf(true)
     private val fractionState = mutableFloatStateOf(0f)
     private val tocState = mutableStateListOf<TocEntry>()
+    // 替换净化（v1.13.1）：默认跟随 Legado 规则启用状态（开关默认开，
+    // 只跑已启用规则）；用户关掉后记住选择。
+    private val purifyState = mutableStateOf(true)
+    private var shellReady = false
+    private var opened = false
+    private var rulesJson: String? = null
+    private var rulesTitle: String = ""
 
     private fun progressPrefs() = getSharedPreferences(
         if (space == 1) "epub_progress_private" else "epub_progress",
@@ -153,6 +166,9 @@ class EpubReaderActivity : ComponentActivity() {
             ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: "book.epub"
         titleState.value = bookName.substringBeforeLast('.')
+        purifyState.value = getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
+            .getBoolean("epub_purify", true)
+        loadPurifyRules(titleState.value)
         Diag.log("epub-reader: create name=$bookName space=$space")
 
         setContent {
@@ -172,6 +188,69 @@ class EpubReaderActivity : ComponentActivity() {
 
     private fun js(script: String) {
         webView?.post { webView?.evaluateJavascript(script, null) }
+    }
+
+    /**
+     * 从 Legado 同一份 Room 库读已启用的正文替换规则（scope 匹配口径与
+     * ContentProcessor 一致：书名/来源命中 scope、excludeScope 排除）。
+     * 首次在 shell-ready 前备好随 open 传入；书名元数据出来后按真书名
+     * 再查一次，规则集变了就推送壳页重载当前章。
+     */
+    private fun loadPurifyRules(title: String) {
+        if (title.isBlank() || title == rulesTitle) return
+        rulesTitle = title
+        lifecycleScope.launch {
+            val json = withContext(Dispatchers.IO) {
+                runCatching {
+                    val rules = appDb.replaceRuleDao
+                        .findEnabledByContentScope(title, bookUri?.toString().orEmpty())
+                    JSONArray().apply {
+                        rules.forEach { rule ->
+                            put(
+                                JSONObject()
+                                    .put("pattern", rule.pattern)
+                                    .put("replacement", rule.replacement)
+                                    .put("isRegex", rule.isRegex),
+                            )
+                        }
+                    }.toString()
+                }.onFailure { Diag.log("epub-reader: load replace rules failed: $it") }
+                    .getOrDefault("[]")
+            }
+            val changed = json != rulesJson
+            rulesJson = json
+            Diag.log("epub-reader: purify rules loaded title=$title changed=$changed")
+            if (!opened) maybeOpen()
+            else if (changed) {
+                js("window.MareaEpub.setPurify(${purifyState.value}, $json)")
+            }
+        }
+    }
+
+    private fun maybeOpen() {
+        if (!shellReady || opened || rulesJson == null) return
+        opened = true
+        val cfi = progressPrefs().getString(bookUri.toString(), "") ?: ""
+        val font = getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
+            .getInt("epub_font_size", 18)
+        val dark = resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        js(
+            "window.MareaEpub.open(" +
+                "${JSONObject.quote(bookName)}, ${JSONObject.quote(cfi)}, " +
+                "$font, $dark, $rulesJson, ${purifyState.value})",
+        )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从规则管理页回来后刷新规则集（强制重查当前书名）
+        if (opened) {
+            val title = rulesTitle
+            rulesTitle = ""
+            loadPurifyRules(title)
+        }
     }
 
     private fun fallbackToLegado(reason: String) {
@@ -197,18 +276,13 @@ class EpubReaderActivity : ComponentActivity() {
             runOnUiThread {
                 when (obj.optString("type")) {
                     "shell-ready" -> {
-                        val cfi = progressPrefs().getString(bookUri.toString(), "") ?: ""
-                        val font = getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
-                            .getInt("epub_font_size", 18)
-                        val dark = resources.configuration.uiMode and
-                            android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
-                            android.content.res.Configuration.UI_MODE_NIGHT_YES
-                        js(
-                            "window.MareaEpub.open(" +
-                                "${JSONObject.quote(bookName)}, ${JSONObject.quote(cfi)}, " +
-                                "$font, $dark)",
-                        )
+                        shellReady = true
+                        maybeOpen()
                     }
+                    "purify-skipped" -> Diag.log(
+                        "epub-reader: purify skipped ${obj.optInt("count")} rules " +
+                            "(@js: or invalid regex)",
+                    )
                     "ready" -> {
                         loadingState.value = false
                         obj.optString("title").takeIf { it.isNotBlank() }?.let { titleState.value = it }
@@ -227,6 +301,7 @@ class EpubReaderActivity : ComponentActivity() {
                             }
                         }
                         Diag.log("epub-reader: ready toc=${tocState.size}")
+                        loadPurifyRules(titleState.value)
                     }
                     "relocate" -> {
                         fractionState.floatValue = obj.optDouble("fraction", 0.0).toFloat()
@@ -335,6 +410,37 @@ class EpubReaderActivity : ComponentActivity() {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    Text(
+                        text = "净化",
+                        fontSize = 15.sp,
+                        color = if (purifyState.value) {
+                            MiuixTheme.colorScheme.primary
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        },
+                        modifier = Modifier.clickable {
+                            purifyState.value = !purifyState.value
+                            getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
+                                .edit().putBoolean("epub_purify", purifyState.value).apply()
+                            js("window.MareaEpub.setPurify(${purifyState.value})")
+                        },
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Text(
+                        text = "规则",
+                        fontSize = 15.sp,
+                        color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier.clickable {
+                            runCatching {
+                                startActivity(
+                                    LegadoReaderHostActivity.rulesIntent(
+                                        this@EpubReaderActivity, space,
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                    Spacer(Modifier.width(14.dp))
                     if (tocState.isNotEmpty()) {
                         Text(
                             text = "目录",

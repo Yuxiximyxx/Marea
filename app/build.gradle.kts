@@ -51,8 +51,8 @@ android {
         minSdk = 33
         targetSdk = 37
         // 1.8.36：撤除 1.8.34 的 WebView 视口底部让位，悬浮栏恢复浮在全幅网页之上。
-        versionCode = 305
-        versionName = "1.13.0"
+        versionCode = 306
+        versionName = "1.13.1"
         buildConfigField("String", "DEP_VERSIONS", "\"$dependencyVersions\"")
         // exp.8 瘦身：原生库只留 arm64-v8a（仍出单个通用 APK，不用 splits）
         ndk {
