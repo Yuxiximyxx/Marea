@@ -303,12 +303,18 @@ fun MainActivity.mainEntryProvider(
                 onNavigateToRoute(MainRouteBookCacheManage)
             },
             onOpenBookshelfBook = { book, sharedCoverKey ->
-                onNavigateToRoute(
-                    MainRouteReadBook(
-                        bookUrl = book.bookUrl,
-                        sharedCoverKey = sharedCoverKey,
+                // v1.13.2：书架本地 epub 等按 Marea「epub 引擎」设置路由 foliate
+                if (!io.legado.app.help.MareaEpubRouting.tryOpenByUrl(
+                        this@mainEntryProvider, book.bookUrl
                     )
-                )
+                ) {
+                    onNavigateToRoute(
+                        MainRouteReadBook(
+                            bookUrl = book.bookUrl,
+                            sharedCoverKey = sharedCoverKey,
+                        )
+                    )
+                }
             },
             onNavigateToBackupSettings = {
                 onNavigateToRoute(MainRouteSettingsBackup)
@@ -830,15 +836,22 @@ fun MainActivity.mainEntryProvider(
                 onNavigateToRoute(MainRouteSettingsPrivate)
             },
             onOpenReader = { bookUrl, inBookshelf, chapterChanged ->
-                onNavigateToRoute(
-                    MainRouteReadBook(
-                        bookUrl = bookUrl,
-                        inBookshelf = inBookshelf,
-                        chapterChanged = chapterChanged,
-                        // 与详情页封面登记在同一个 key 上，封面才能从详情页继续飞进阅读页。
-                        sharedCoverKey = route.sharedCoverKey ?: bookCoverSharedElementKey(bookUrl),
+                // v1.13.2：详情页「阅读」同样按引擎设置路由；选章打开
+                // （chapterChanged）foliate 无法定位到指定章，留给 Legado。
+                if (chapterChanged || !io.legado.app.help.MareaEpubRouting.tryOpenByUrl(
+                        this@mainEntryProvider, bookUrl
                     )
-                )
+                ) {
+                    onNavigateToRoute(
+                        MainRouteReadBook(
+                            bookUrl = bookUrl,
+                            inBookshelf = inBookshelf,
+                            chapterChanged = chapterChanged,
+                            // 与详情页封面登记在同一个 key 上，封面才能从详情页继续飞进阅读页。
+                            sharedCoverKey = route.sharedCoverKey ?: bookCoverSharedElementKey(bookUrl),
+                        )
+                    )
+                }
             },
             onNavigateToBookInfo = { name, author, bookUrl, origin, coverPath ->
                 onNavigateToRoute(MainRouteBookInfo(name, author, bookUrl, origin, coverPath))

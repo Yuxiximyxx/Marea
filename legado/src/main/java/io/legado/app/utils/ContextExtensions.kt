@@ -73,6 +73,8 @@ fun Context.startActivityForBook(
     book: Book,
     configIntent: Intent.() -> Unit = {},
 ) {
+    // v1.13.2：书架本地 epub 等按 Marea「epub 引擎」设置路由 foliate
+    if (io.legado.app.help.MareaEpubRouting.tryOpen(this, book)) return
     val intent = when {
         book.isImage && mangaSettingsGateway.currentSettings.showMangaUi ->
             MainActivity.createReadMangaIntent(this, book.bookUrl)
@@ -91,6 +93,8 @@ fun Context.startActivityForBook(
     book: BookShelfItem,
     configIntent: Intent.() -> Unit = {},
 ) {
+    // v1.13.2：同上，书架投影先按 bookUrl 查全量记录再判定
+    if (io.legado.app.help.MareaEpubRouting.tryOpenByUrl(this, book.bookUrl)) return
     val intent = when {
         book.isImage && mangaSettingsGateway.currentSettings.showMangaUi ->
             MainActivity.createReadMangaIntent(this, book.bookUrl)

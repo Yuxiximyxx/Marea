@@ -2,6 +2,14 @@
 
 发版时在对应版本下追加条目；GitHub Release 正文读取本文件该版本小节。
 
+## [1.13.2] - 2026-12-31
+
+### 书架 epub 走 foliate 引擎
+
+- 书架「添加本地」导入的 epub 打开时按设置「epub 引擎」路由：foliate 默认走新引擎（带净化开关与规则入口），切到 Legado 则走原阅读器；MOBI / AZW3 / FB2 / CBZ 同样从书架直达 foliate。txt 与网文不变，私密书仍先过 Legado 私密闸门。
+- 进度互通：foliate 阅读进度回写书架（最近阅读排序、章节位置近似映射），书架已有 Legado 进度而 foliate 无记录时按比例定位。
+- 系统文件管理器「打开方式」新增 Marea：epub / MOBI / AZW3 / FB2 / CBZ 可直接用 Marea 打开，epub 同样按引擎设置路由。
+
 ## [1.13.1] - 2026-12-31
 
 ### epub 净化规则

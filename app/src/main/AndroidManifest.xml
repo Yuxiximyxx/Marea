@@ -462,12 +462,47 @@
             </intent-filter>
         </activity>
 
-        <!-- v1.13.0：foliate-js epub 阅读页（并行接入，Legado 兜底） -->
+        <!-- v1.13.0：foliate-js epub 阅读页（并行接入，Legado 兜底）；
+             v1.13.2：导出并加 VIEW 过滤，系统文件管理器「打开方式」可选 Marea，
+             epub 按引擎设置在 Activity 内决定 foliate / 转交 Legado -->
         <activity
             android:name=".EpubReaderActivity"
-            android:exported="false"
+            android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density|fontScale"
-            android:theme="@style/Theme.MiuixBrowser" />
+            android:theme="@style/Theme.MiuixBrowser">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
+            </intent-filter>
+            <!-- 很多文件管理器把 epub 等报成 octet-stream，按扩展名兜底 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:pathPattern=".*\\.epub" />
+                <data android:pathPattern=".*\\.EPUB" />
+                <data android:pathPattern=".*\\.mobi" />
+                <data android:pathPattern=".*\\.MOBI" />
+                <data android:pathPattern=".*\\.azw" />
+                <data android:pathPattern=".*\\.azw3" />
+                <data android:pathPattern=".*\\.AZW3" />
+                <data android:pathPattern=".*\\.fb2" />
+                <data android:pathPattern=".*\\.fbz" />
+                <data android:pathPattern=".*\\.cbz" />
+                <data android:pathPattern=".*\\.CBZ" />
+            </intent-filter>
+        </activity>
 
         <!-- 实验分支 exp.4：Legado 的 AppCompat 系 Activity 主题定版。
              legado 库清单里下列 Activity 未单独配主题，在原工程继承其 application

@@ -114,7 +114,7 @@ const titleOf = book => {
     return ''
 }
 
-async function open(name, cfi) {
+async function open(name, cfi, initialFraction) {
     try {
         const res = await fetch('/book/current')
         if (!res.ok) throw new Error('book fetch ' + res.status)
@@ -152,19 +152,23 @@ async function open(name, cfi) {
             toc: flattenToc(view.book?.toc, 0, []),
         })
         await view.init(cfi ? { lastLocation: cfi } : { showTextStart: true })
+        // v1.13.2：无 foliate 进度但书架有 Legado 进度时，按比例定位
+        if (!cfi && initialFraction > 0) {
+            await view.goToFraction(Math.min(initialFraction, 1))?.catch?.(() => {})
+        }
     } catch (e) {
         emit({ type: 'error', message: String(e?.message ?? e) })
     }
 }
 
 window.MareaEpub = {
-    open: (name, cfi, size, isDark, rules, purify) => {
+    open: (name, cfi, size, isDark, rules, purify, initialFraction) => {
         fontSize = size || 18
         dark = !!isDark
         purifyRulesRaw = rules ?? []
         const skipped = setPurifyRules(purifyRulesRaw, purify)
         if (skipped) emit({ type: 'purify-skipped', count: skipped })
-        open(name, cfi)
+        open(name, cfi, initialFraction || -1)
     },
     setPurify: (on, rules) => {
         const skipped = setPurifyRules(rules ?? purifyRulesRaw, on)

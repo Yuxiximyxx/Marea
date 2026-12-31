@@ -115,6 +115,10 @@ class EpubReaderActivity : ComponentActivity() {
         private const val EXTRA_URI = "epub_reader_uri"
         private const val EXTRA_NAME = "epub_reader_name"
         private const val EXTRA_SPACE = "epub_reader_space"
+        // v1.13.2 书架路由（legado 侧 MareaEpubRouting 按同名键传入）
+        private const val EXTRA_BOOK_URL = "epub_reader_book_url"
+        private const val EXTRA_TITLE = "epub_reader_title"
+        private const val EXTRA_INITIAL_FRACTION = "epub_reader_initial_fraction"
 
         fun intent(context: Context, uri: Uri, name: String?, space: Int): Intent =
             Intent(context, EpubReaderActivity::class.java).apply {
@@ -130,6 +134,12 @@ class EpubReaderActivity : ComponentActivity() {
     private var bookName: String = "book.epub"
     private var space: Int = 0
     private var fellBack = false
+    // v1.13.2：书架来的书带 Legado bookUrl，进度与书架互通
+    private var legadoBookUrl: String? = null
+    private var initialFraction: Float = -1f
+    private var lastFraction: Double = -1.0
+    private var lastTocLabel: String = ""
+    private var lastSyncAt: Long = 0L
 
     private val titleState = mutableStateOf("")
     private val chromeState = mutableStateOf(true)
@@ -149,6 +159,33 @@ class EpubReaderActivity : ComponentActivity() {
         Context.MODE_PRIVATE,
     )
 
+    /** 进度键：书架书用 Legado bookUrl（文件位置变了也不丢），其余用 uri。 */
+    private fun progressKey(): String = legadoBookUrl ?: bookUri.toString()
+
+    private fun queryDisplayName(uri: Uri): String? = runCatching {
+        contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null, null, null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+        }
+    }.getOrNull()
+
+    /** foliate 进度回写书架（节流 2 秒，退出时强制一次）。 */
+    private fun syncProgressToBookshelf(force: Boolean = false) {
+        val bookUrl = legadoBookUrl ?: return
+        if (lastFraction < 0) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSyncAt < 2000L) return
+        lastSyncAt = now
+        val fraction = lastFraction
+        val label = lastTocLabel
+        lifecycleScope.launch(Dispatchers.IO) {
+            io.legado.app.help.MareaEpubRouting.syncProgress(bookUrl, fraction, label)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Diag.init(this)
@@ -162,10 +199,38 @@ class EpubReaderActivity : ComponentActivity() {
         }
         bookUri = uri
         space = intent?.getIntExtra(EXTRA_SPACE, 0) ?: 0
+        legadoBookUrl = intent?.getStringExtra(EXTRA_BOOK_URL)?.takeIf { it.isNotBlank() }
+        initialFraction = intent?.getFloatExtra(EXTRA_INITIAL_FRACTION, -1f) ?: -1f
         bookName = intent?.getStringExtra(EXTRA_NAME)?.takeIf { it.isNotBlank() }
+            ?: queryDisplayName(uri)
             ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: "book.epub"
-        titleState.value = bookName.substringBeforeLast('.')
+        // 外部 VIEW（文件管理器「打开方式」，v1.13.2）：文件名没扩展名时
+        // 按 MIME 补上，foliate 靠扩展名判格式；epub 且引擎设置为 Legado
+        // 时转交 Legado 宿主，与书架/浏览器内路由口径一致。
+        if (!EpubRouting.isEbook(bookName, null)) {
+            val ext = when (intent?.type?.lowercase()) {
+                "application/epub+zip" -> ".epub"
+                "application/x-mobipocket-ebook" -> ".mobi"
+                "application/vnd.amazon.ebook" -> ".azw3"
+                "application/x-fictionbook+xml" -> ".fb2"
+                "application/vnd.comicbook+zip", "application/x-cbz" -> ".cbz"
+                else -> null
+            }
+            if (ext != null) bookName += ext
+        }
+        if (legadoBookUrl == null && bookName.endsWith(".epub", true) &&
+            readEpubEngine(this) == EPUB_ENGINE_LEGADO
+        ) {
+            Diag.log("epub-reader: external view routed to legado by engine setting")
+            runCatching {
+                startActivity(LegadoReaderHostActivity.intent(this, uri, bookName, space))
+            }
+            finish()
+            return
+        }
+        titleState.value = intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
+            ?: bookName.substringBeforeLast('.')
         purifyState.value = getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
             .getBoolean("epub_purify", true)
         loadPurifyRules(titleState.value)
@@ -178,6 +243,11 @@ class EpubReaderActivity : ComponentActivity() {
                 EpubReaderScreen(dark = dark)
             }
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        syncProgressToBookshelf(force = true)
     }
 
     override fun onDestroy() {
@@ -230,7 +300,10 @@ class EpubReaderActivity : ComponentActivity() {
     private fun maybeOpen() {
         if (!shellReady || opened || rulesJson == null) return
         opened = true
-        val cfi = progressPrefs().getString(bookUri.toString(), "") ?: ""
+        val cfi = progressPrefs().getString(progressKey(), "")
+            ?.takeIf { it.isNotBlank() }
+            // 旧版按 uri 存的进度兜底读一次
+            ?: progressPrefs().getString(bookUri.toString(), "") ?: ""
         val font = getSharedPreferences("mafari_settings", Context.MODE_PRIVATE)
             .getInt("epub_font_size", 18)
         val dark = resources.configuration.uiMode and
@@ -239,7 +312,7 @@ class EpubReaderActivity : ComponentActivity() {
         js(
             "window.MareaEpub.open(" +
                 "${JSONObject.quote(bookName)}, ${JSONObject.quote(cfi)}, " +
-                "$font, $dark, $rulesJson, ${purifyState.value})",
+                "$font, $dark, $rulesJson, ${purifyState.value}, $initialFraction)",
         )
     }
 
@@ -304,11 +377,16 @@ class EpubReaderActivity : ComponentActivity() {
                         loadPurifyRules(titleState.value)
                     }
                     "relocate" -> {
-                        fractionState.floatValue = obj.optDouble("fraction", 0.0).toFloat()
+                        val fraction = obj.optDouble("fraction", 0.0)
+                        fractionState.floatValue = fraction.toFloat()
+                        lastFraction = fraction
+                        obj.optString("tocLabel").takeIf { it.isNotBlank() }
+                            ?.let { lastTocLabel = it }
                         val cfi = obj.optString("cfi")
                         if (cfi.isNotBlank()) {
-                            progressPrefs().edit().putString(bookUri.toString(), cfi).apply()
+                            progressPrefs().edit().putString(progressKey(), cfi).apply()
                         }
+                        syncProgressToBookshelf()
                     }
                     "tap-center" -> chromeState.value = !chromeState.value
                     "error" -> fallbackToLegado(obj.optString("message", "unknown"))
