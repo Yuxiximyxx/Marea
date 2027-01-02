@@ -85,8 +85,11 @@ import kotlin.math.roundToInt
  */
 object EpubRouting {
     private val EBOOK_EXTS = listOf(".epub", ".mobi", ".azw", ".azw3", ".fb2", ".fbz", ".cbz")
+    private val DOC_EXTS = listOf(".doc", ".docx")
     val PICKER_TYPES = arrayOf(
         "text/plain",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/epub+zip",
         "application/x-mobipocket-ebook",
         "application/vnd.amazon.ebook",
@@ -106,13 +109,23 @@ object EpubRouting {
         )
     }
 
+    fun isDoc(name: String?, mime: String?): Boolean {
+        val n = name?.lowercase().orEmpty()
+        if (DOC_EXTS.any { n.endsWith(it) }) return true
+        return mime in setOf(
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+    }
+
     fun isTxt(name: String?, mime: String?): Boolean =
         name?.endsWith(".txt", true) == true || mime == "text/plain"
 
-    fun isReadable(name: String?, mime: String?): Boolean = isTxt(name, mime) || isEbook(name, mime)
+    fun isReadable(name: String?, mime: String?): Boolean = isTxt(name, mime) || isEbook(name, mime) || isDoc(name, mime)
 
     /** 按设置与格式选阅读器 Intent；调用方只管 startActivity。 */
     fun intentFor(context: Context, uri: Uri, name: String?, space: Int): Intent {
+        if (isDoc(name, null)) return DocReaderActivity.intent(context, uri, name, space)
         val epubLike = isEbook(name, null)
         val onlyFoliate = epubLike && name?.endsWith(".epub", true) != true
         return if (epubLike && (onlyFoliate || readEpubEngine(context) == EPUB_ENGINE_FOLIATE)) {

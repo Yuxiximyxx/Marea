@@ -504,6 +504,35 @@
             </intent-filter>
         </activity>
 
+        <!-- v1.14.0：doc/docx 查看页（docx-preview 离线渲染），
+             书架添加本地 / 下载 / 系统打开方式统一入口 -->
+        <activity
+            android:name=".DocReaderActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density|fontScale"
+            android:theme="@style/Theme.MiuixBrowser">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:pathPattern=".*\\.doc" />
+                <data android:pathPattern=".*\\.DOC" />
+                <data android:pathPattern=".*\\.docx" />
+                <data android:pathPattern=".*\\.DOCX" />
+            </intent-filter>
+        </activity>
+
         <!-- 实验分支 exp.4：Legado 的 AppCompat 系 Activity 主题定版。
              legado 库清单里下列 Activity 未单独配主题，在原工程继承其 application
              主题 Base.AppTheme（Material3→AppCompat 桥，满足 AppCompatDelegate 检查）；

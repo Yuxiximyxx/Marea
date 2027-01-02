@@ -36,6 +36,7 @@ import io.legado.app.help.book.isArchive
 import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isLocalModified
 import io.legado.app.help.book.isMobi
+import io.legado.app.help.book.isDoc
 import io.legado.app.help.book.isPdf
 import io.legado.app.help.book.isUmd
 import io.legado.app.help.book.removeLocalUriCache
@@ -167,6 +168,10 @@ object LocalBook {
                 MobiFile.getChapterList(book)
             }
 
+            book.isDoc -> {
+                DocFile.getChapterList(book)
+            }
+
             else -> {
                 TextFile.getChapterList(book)
             }
@@ -217,6 +222,10 @@ object LocalBook {
 
                 book.isMobi -> {
                     MobiFile.getContent(book, chapter)
+                }
+
+                book.isDoc -> {
+                    DocFile.getContent(book)
                 }
 
                 else -> {

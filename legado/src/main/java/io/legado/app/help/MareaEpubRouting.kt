@@ -34,6 +34,7 @@ object MareaEpubRouting {
 
     private const val TAG = "MareaEpubRouting"
     private const val EPUB_READER_CLASS = "dev.dsh.miuixbrowser.EpubReaderActivity"
+    private const val DOC_READER_CLASS = "dev.dsh.miuixbrowser.DocReaderActivity"
 
     // 与 app 侧 EpubReaderActivity 的 extra 键一致
     const val EXTRA_URI = "epub_reader_uri"
@@ -43,7 +44,7 @@ object MareaEpubRouting {
     const val EXTRA_TITLE = "epub_reader_title"
     const val EXTRA_INITIAL_FRACTION = "epub_reader_initial_fraction"
 
-    private val EBOOK_EXTS = listOf(".epub", ".mobi", ".azw", ".azw3", ".fb2", ".fbz", ".cbz")
+    private val EBOOK_EXTS = listOf(".epub", ".mobi", ".azw", ".azw3", ".fb2", ".fbz", ".cbz", ".doc", ".docx")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -95,7 +96,12 @@ object MareaEpubRouting {
                 .onFailure { Log.w(TAG, "getLocalUri failed: ${book.bookUrl}", it) }
                 .getOrNull() ?: return@launch
             val intent = Intent().apply {
-                setClassName(context.packageName, EPUB_READER_CLASS)
+                setClassName(
+                    context.packageName,
+                    if (book.originName.endsWith(".doc", true) ||
+                        book.originName.endsWith(".docx", true)
+                    ) DOC_READER_CLASS else EPUB_READER_CLASS,
+                )
                 putExtra(EXTRA_URI, uri.toString())
                 putExtra(EXTRA_NAME, book.originName)
                 putExtra(EXTRA_SPACE, book.space)

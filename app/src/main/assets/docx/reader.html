@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' data: blob:">
+<title>文档阅读</title>
+<style>
+  html,body{margin:0;padding:0;background:var(--bg,#fff);color:var(--fg,#1a1a1a);}
+  body{font-family:system-ui,-apple-system,"Noto Sans SC",sans-serif;-webkit-text-size-adjust:100%;}
+  #doc{padding:calc(var(--inset-top,0px) + 16px) 16px calc(var(--inset-bottom,0px) + 40px);box-sizing:border-box;max-width:860px;margin:0 auto;}
+  /* docx-preview 连续滚动重排：去页框阴影，宽度贴合屏幕 */
+  #doc .docx-wrapper{background:transparent!important;padding:0!important;}
+  #doc section.docx{width:auto!important;min-height:0!important;padding:0!important;margin:0 0 24px!important;box-shadow:none!important;background:transparent!important;color:var(--fg,#1a1a1a);}
+  #doc img{max-width:100%!important;height:auto!important;}
+  #doc table{max-width:100%;}
+  #doc a{color:var(--accent,#2f6fed);}
+  body.dark #doc section.docx,body.dark #doc section.docx *{color:var(--fg)!important;background-color:transparent!important;border-color:rgba(255,255,255,.25)!important;}
+  #plain{white-space:pre-wrap;word-break:break-word;font-size:16px;line-height:1.75;}
+  #err{display:none;padding:24px 16px;font-size:15px;line-height:1.7;opacity:.75;text-align:center;}
+</style>
+</head>
+<body>
+<div id="doc"></div>
+<div id="err"></div>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/docx-preview.min.js"></script>
+<script src="reader.js"></script>
+</body>
+</html>

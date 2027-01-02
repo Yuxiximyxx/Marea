@@ -333,6 +333,8 @@ fun ImportBookRouteScreen(
             selectBookFiles.launch(
                 arrayOf(
                     "text/plain", "application/epub+zip", "application/pdf",
+                    "application/msword",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     "application/x-mobipocket-ebook", "application/vnd.amazon.ebook",
                     "application/zip", "application/x-rar-compressed",
                     "application/x-7z-compressed", "application/octet-stream",

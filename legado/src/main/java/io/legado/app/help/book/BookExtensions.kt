@@ -83,6 +83,10 @@ val Book.isUmd: Boolean
 val Book.isPdf: Boolean
     get() = isLocal && originName.endsWith(".pdf", true)
 
+val Book.isDoc: Boolean
+    get() = isLocal && (originName.endsWith(".doc", true) ||
+            originName.endsWith(".docx", true))
+
 val Book.isMobi: Boolean
     get() = isLocal && (originName.endsWith(".mobi", true) ||
             originName.endsWith(".azw3", true) ||
@@ -117,6 +121,7 @@ fun Book.getBookTypeName(): String {
         isEpub       -> "EPUB"
         isUmd        -> "UMD"
         isPdf        -> "PDF"
+        isDoc        -> if (originName.endsWith(".docx", true)) "DOCX" else "DOC"
         isMobi       -> "MOBI"
         isAudio      -> "有声书"
         isImage      -> "漫画"
